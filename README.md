@@ -33,8 +33,8 @@ Section map of the canonical BASIC source:
 | File | Role |
 | ---- | ---- |
 | [`src/lunalight.bas`](src/lunalight.bas) | **Canonical** promoted bank-2 feature build (formerly `src/lunalight-bank2.bas`, now folded in so only one canonical source exists) |
-| [`src/music.s`](src/music.s) | Three-voice IRQ title soundtrack (embedded at `$4200`) |
-| [`src/rng.s`](src/rng.s) | TOD-entropy collector and PRNG table at `$4400-$4BFF`; **used** by the canonical package for terrain generation |
+| [`src/music.s`](src/music.s) | Three-voice IRQ title soundtrack (embedded at `$7600`; the bank-0 fallback links it at `$4200`) |
+| [`src/rng.s`](src/rng.s) | TOD-entropy collector and PRNG table at `$7800-$7FFF`; **used** by the canonical package for terrain generation |
 | [`archived/luna081426.bas`](archived/luna081426.bas) | Exact detokenized `luna2` baseline; `make verify-baseline` retokenizes to byte-identical [`current/luna081426`](current/luna081426) |
 | [`archived/lunalight-bank0.bas`](archived/lunalight-bank0.bas) | **Archived fallback/control**: exact pre-promotion bank-0 source (baseline plus correctness fixes and IRQ music) |
 | [`tools/BLITZ.d64`](tools/BLITZ.d64) | **Required tracked input**: original C64 Blitz! compiler disk (`blitz compiler`). Do not modify |
@@ -66,9 +66,9 @@ Added by the promotion (all verified, see below):
 | Feature | Implementation |
 | ------- | -------------- |
 | VIC bank 2 | `$DD00` low bits `01`, `poke648,132`; screen `$8400`, pointers `$87F8`, sprites rebased to `$AE7C`. Title and flight both select the RAM character set at `$8800` with `$D018=$12` |
-| Title soundtrack | Three voices: triangle bass plucked once per chord and left to decay, sawtooth melody under a low-pass cutoff sweep locked to the harmony, and a pulse pad holding a tone of the chord now sounding. One step is one beat at 22 ticks of the 60 Hz KERNAL interrupt (164 BPM), and the chord turns over every 4 beats; the 32-step C-minor theme plus 16-step bridge is one 17.6 s loop. `SYS 16896` installs the player embedded at `$4200-$43F0`; `SYS 16899` restores the KERNAL IRQ and silences the SID, so flight and attract run without music and leave the chip to the engine and explosion effects. The player also publishes its loop length in jiffies (`sequence_length * step_ticks`) as a `.word` at `$4206/$4207`, read as `PEEK(16902)+PEEK(16903)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
+| Title soundtrack | Three voices: triangle bass plucked once per chord and left to decay, sawtooth melody under a low-pass cutoff sweep locked to the harmony, and a pulse pad holding a tone of the chord now sounding. One step is one beat at 22 ticks of the 60 Hz KERNAL interrupt (164 BPM), and the chord turns over every 4 beats; the 32-step C-minor theme plus 16-step bridge is one 17.6 s loop. `SYS 30208` installs the player embedded at `$7600-$77EB`; `SYS 30211` restores the KERNAL IRQ and silences the SID, so flight and attract run without music and leave the chip to the engine and explosion effects. The player also publishes its loop length in jiffies (`sequence_length * step_ticks`) as a `.word` at `$7606/$7607`, read as `PEEK(30214)+PEEK(30215)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
 | Animated title tableau | RAM characters at `$8800-$8FFF` provide the chunky logo and twinkling stars; the normal character ROM is copied underneath so the title text remains PETSCII. `MEMSIZ` stays at `$A000` throughout — lowering it to the character page would put the top of the descending string heap at `$87FF`, straight over the sprite pointers at `$87F8-$87FF`; the character page is kept clear by the forced collection in line 840 instead. All eight sprites stage an Earth, orbiting module, bobbing LEM, exhaust and refuel flag. The title selects `$D018=$12`; line 40 disables its sprites and re-asserts the same value for flight. The star twinkle alternates on a bounded `tw` counter, not on `TI AND 8`: `TI` passes 32767 jiffies after about nine minutes of uptime, and the `AND` would then raise `ILLEGAL QUANTITY`. |
-| RNG | `SYS 17408` collects TOD-phase entropy (~3.2 s before the title), `SYS 17411` refills the 1024-byte table at `$4800`; BASIC reads it with `PEEK(18432+ri)`. Line 30 must call it **before** `SYS 16896`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
+| RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 30208`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
 | Procedural terrain | A random-walk height map across all 40 columns, redrawn every game, with slope smoothing around each pad and one pass that trims single-column spires |
 | Lunar surface and sky | Custom rock glyphs from [`tools/make-title-charset.py`](tools/make-title-charset.py): 45-degree and steep slopes, craters, pad trusses, and dithered rock that darkens with depth. Light comes from the upper left, where the Earth hangs, so slopes rising to the right are white-edged and slopes falling to the right are shaded. 26 random stars fill rows 0-7, the only rows where a character cannot trigger the landing collision test |
 | Landing pads | Five generated pads, always four glyphs (32 pixels) wide, with `px`/`pw`/`py` geometry, `pb()` point values (500/600/800 by altitude band), and centre-hit bonus `pb*2/3`. The fixed width gives the 24-pixel LEM four pixels of visual clearance on each side, including inset pads. The verdict compares the lander's centre, `INT(pp)+12`, because `px()` is the sprite-X of the pad's *left* edge |
@@ -147,7 +147,7 @@ The fallback uses the original sprites at `$2E7C` and music at `$4200`; it has n
 RNG, procedural terrain, flag, joystick, crash text or attract mode. It is also
 the artifact the verifier flies as the bank-0 collision-latch control, and its
 source is the byte-identity control for the shared scoring lines. It predates the
-title-only soundtrack, so it never calls `SYS 16899` and its music plays through
+title-only soundtrack, so it never calls the stop entry (base+3) and its music plays through
 flight; the player restores its own envelopes on each note step, so the in-game
 SID clear at line 990 costs it one step of tone rather than silencing it.
 
@@ -181,14 +181,14 @@ declares `.NOTPARALLEL`; do not run them with `make -j`.
 ### Alternate toolchains
 
 MOSpeed compiles the canonical source with the same music, RNG and rebased
-bank-2 sprite assets as the original-Blitz package. Its generated code relocates
-around `$4200-$4BFF`; packaging fills those holes and appends sprites at
-`$AE7C`. MOSpeed remains an alternate compiler and does not replace the
+bank-2 sprite assets as the original-Blitz package. Its program ends at
+`$67B8`, below the music player, so packaging appends the assets in ascending order
+just as the canonical build does. MOSpeed remains an alternate compiler and does not replace the
 original-Blitz shipping artifact.
 
 Every in-game pause (landing, between rounds, score display, sound envelope and
 each explosion frame) is a fixed jiffy-clock delay via the `wait` entry in
-[`src/rng.s`](src/rng.s) (`POKE 679,n:SYS 17420`), not an empty `FOR` loop. Empty
+[`src/rng.s`](src/rng.s) (`POKE 679,n:SYS 30732`), not an empty `FOR` loop. Empty
 loops measure CPU work, so Blitz and MOSpeed would time them differently and
 MOSpeed's optimizer would delete them entirely; reading the KERNAL jiffy clock
 makes the pauses identical under both compilers.
@@ -224,10 +224,11 @@ CPU-side load image, single `,8,1` load:
 | Range | Contents |
 | --- | --- |
 | `$0801`–`$3B54` | Blitz machine code (13,142-byte PRG; 13,140 loaded code bytes) |
-| `$3B55`–`$41FF` | Free: BASIC/Blitz variables and arrays grow up from here; 1,707 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 171-byte filler |
-| `$4200`–`$43F0` | Three-voice title soundtrack player (loop length published at `$4206/$4207`); 15 bytes of slack before the RNG |
-| `$4400`–`$47FF` | RNG entry points (`collect`, `refill`, `stir`, `wait`); see [`docs/lunalight-bas.md`](docs/lunalight-bas.md#embedded-machine-code-modules) |
-| `$4800`–`$4BFF` | 1024-byte PRNG table BASIC PEEKs |
+| `$3B55`–`$75FF` | Free: BASIC/Blitz variables and arrays grow up from here; 15,019 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 13,483-byte filler |
+| `$7600`–`$77EB` | Three-voice title soundtrack player (loop length published at `$7606/$7607`); 20 bytes of slack before the RNG |
+| `$7800`–`$7BFF` | RNG entry points (`collect`, `refill`, `stir`, `wait`); see [`docs/lunalight-bas.md`](docs/lunalight-bas.md#embedded-machine-code-modules) |
+| `$7C00`–`$7FFF` | 1024-byte PRNG table BASIC PEEKs |
+| `$8000`–`$83FF` | Free, and visible to the VIC: room for 16 sprite shapes (pointers 0-15) |
 | `$8400`–`$87FF` | Screen matrix and sprite pointers, also seen by the VIC below |
 | `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus logo, star and lunar glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
 | `$9FFF` downward | The BASIC string heap (`MEMSIZ $A000`), on the title as well as in flight. The screen matrix and the character page both lie in its descent path and `STREND` is too low for BASIC to collect on its own, so line 840 forces one collection per round with `gc=fre(.)`. `MEMSIZ` is never lowered to `$8800`: that puts the heap's top byte at `$87FF`, on top of the sprite pointers |

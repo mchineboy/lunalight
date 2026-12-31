@@ -1,8 +1,8 @@
   10 rem save"luna081426",8,1
   20 clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5),ph(5),h(39)
-  30 sys17408:sys16896:gosub1020:sys16899:gosub990
-  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=18432:rz=1
+  30 sys30720:sys30208:gosub1020:sys30211:gosub990
+  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=31744:rz=1
   50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:tb=36672
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
@@ -88,7 +88,7 @@
   706 gosub1700:goto720
   710 nm=nm-1:n2=n2-7:lz=.
   720 pokev+21,29:pokev+16,fm:gosub1210
-  730 pokes+4,128:poke679,26:sys17420
+  730 pokes+4,128:poke679,26:sys30732
   740 iflz>0thencx=px(lz)+pw(lz)*4:ifabs(pf-cx)<3thenbs=int(pb(lz)*2/3)
   752 tp=tp-abs(int(m2))*30
   753 tp=tp-abs(hm)*30
@@ -105,18 +105,18 @@
   795 ifnfgoto982
   835 ifamthengosub1920
   839 rem screen sits at $8400 inside the string heap's descent; collect here
-  840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys17420:gosub1197:pokev+21,peek(v+21)and188:goto90
+  840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys30732:gosub1197:pokev+21,peek(v+21)and188:goto90
   900 rv=peek(rb+ri):ri=ri+1:return
   960 getz$
   970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:gosub986:gosub1100:goto840
   980 goto960
   982 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
-  984 poke679,153:sys17420:ifnfgoto960
+  984 poke679,153:sys30732:ifnfgoto960
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
   990 forl=54272to54296:pokel,0:next
   1000 poke54296,10:poke54277,64:poke54273,17:poke54272,37:poke54276,17
-  1010 poke679,1:sys17420:poke54276,16:return
+  1010 poke679,1:sys30732:poke54276,16:return
   1020 am=.:poke53269,.:poke53264,.:poke53271,.:poke53278,.:poke53279,.:poke53272,18:print"{clr}":poke53280,11:poke53281,0
   1025 poke34808,187:poke34809,246:poke34810,253:poke34811,254:poke34812,243:poke34813,245:poke34814,195:poke34815,244
   1026 poke53248,124:poke53249,104:poke53250,124:poke53251,104:poke53252,44:poke53253,48:poke53254,44:poke53255,48
@@ -132,7 +132,7 @@
   1065 poke33836,248:poke33907,248:poke33955,248:poke34026,248:poke34118,248:poke34184,248:poke34247,248:poke34346,248:ta=ti:tm=180:ty=104:bd=1:tw=.
   1070 print"press {rvon}f7{rvof} to start"
   1071 rem announce attract mode in seconds
-  1072 sl=peek(16902)+peek(16903)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
+  1072 sl=peek(30214)+peek(30215)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
   1074 t0=ti
   1080 gosub1092:getf$:iff$="{f7}"thenreturn
   1082 iff$<>""thent0=ti
@@ -146,7 +146,7 @@
   1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
   1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
   1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
-  1100 print"{clr}":pokev+21,0:sys17411:ri=.
+  1100 print"{clr}":pokev+21,0:sys30723:ri=.
   1101 fori=1to26:gosub900:c=int(rv*33/256):gosub900:pk=33792+c+40*(rvand7)
   1102 pokepk,248-2*(rv>223):pokepk+bc,peek(tb+56+(rvand24)/8):next
   1103 hh=3:sg=.
@@ -220,7 +220,7 @@
  1370 pokev+16,xb:pokev+14,pl:pokev+13,po+10:pokev+8,pl:pokev+11,po-10:pokev+21,252
   1380 pokev+28,240:pokev+37,11:pokev+38,2:pokev+39,0:pokev+40,0
   1390 forex=203to212:pokepn+4,ex:pokepn+5,ex+10:pokepn+6,ex+20:pokepn+7,ex+30
-  1400 pokes+24,212-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys17420:nextex
+  1400 pokes+24,212-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
   1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+21,12
   1420 goto710
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";
@@ -228,7 +228,7 @@
   1515 ifamthenprint"{home}{rvon}{lblu} attract "
   1520 return
   1700 pokepn+6,251:pokev+12,pp:pokev+13,po:pokev+45,15
-  1705 pokev+21,peek(v+21)or64:poke679,10:sys17420:return
+  1705 pokev+21,peek(v+21)or64:poke679,10:sys30732:return
   1900 rem crash post-mortem: exactly one line, cause or consequence, by rng
   1902 cr=.:gosub900:ifrv<128goto1914
   1903 cv=abs(int(m2)):ch=abs(hm)

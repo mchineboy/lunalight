@@ -1,5 +1,8 @@
 ; IRQ-driven three-voice title soundtrack for Lunalight.
-; Loaded at $4200. SYS 16896 starts it, SYS 16899 stops it and silences the SID.
+; Position-dependent but linked per package: $7600 for the canonical build and
+; $4200 for the bank-0 fallback, whose archived BASIC is frozen (tools/music.cfg).
+; SYS base starts it, SYS base+3 stops it and silences the SID: 30208 and 30211
+; in the canonical build, 16896 and 16899 in the fallback.
 ;
 ; The tune belongs to the title screen only, so flight and attract mode run with
 ; the KERNAL IRQ restored and the SID free for engine and explosion effects.
@@ -17,7 +20,7 @@
 .setcpu "6502"
 
 .segment "LOADADDR"
-    .word $4200
+    .word entry
 
 .segment "CODE"
 
@@ -65,18 +68,19 @@ note_hold = $00
 note_rest = $01
 
 ; SYS entry points; their addresses are part of the BASIC contract.
+entry:
     jmp install
     jmp uninstall
 
 ; One song loop in jiffies (sequence_length * step_ticks), published at a fixed
 ; address immediately after the jump table so the title can time its attract
-; hand-off to the music: PEEK(16902)+PEEK(16903)*256. Assembled from the tempo
+; hand-off to the music: PEEK(30214)+PEEK(30215)*256. Assembled from the tempo
 ; and length constants, so the title stays in sync if either changes.
 loop_jiffies:
     .word sequence_length * step_ticks
 
 install:
-    ; uninstall first so a second SYS 16896 without an intervening SYS 16899
+    ; uninstall first so a second install without an intervening uninstall
     ; cannot capture play_irq as its own old_irq and chain to itself. It also
     ; silences the SID and re-seats the sequencer at step 0, so every title
     ; entry starts the song from the top and the attract deadline read from

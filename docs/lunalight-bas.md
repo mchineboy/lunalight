@@ -181,12 +181,12 @@ next round with garbage shapes.
 
 | Lines | What happens |
 | --- | --- |
-| 900 | Read the next byte from the RNG table at `$4800` and increment `ri`. |
+| 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
 | 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, rebuild terrain, and continue. |
 | 982–986 | Centre a message on row 8, type one character at a time with SID clicks, wait 153 jiffies, then erase its full 40-column row. |
 | 990–1010 | Clear SID registers, make the short click, wait one jiffy, and release the gate. |
 
-All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 17420`. This waits
+All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 30732`. This waits
 for KERNAL jiffies rather than burning CPU cycles in an empty `FOR` loop.
 
 ## Title tableau and attract idle (1020–1097)
@@ -199,7 +199,7 @@ The title uses the shared RAM character set and all eight sprites, then line 40 
 | 1025–1028 | Assign all eight title sprite pointers, positions, colours, and normal-priority settings. The title scene uses LEM outline/fill/exhaust, Earth pair, flag pair, and module. |
 | 1030–1035 | Print the text title, then replace its letter cells with custom character codes 240–247 to make the chunky logo. |
 | 1040–1070 | Print license/contributor credits and the `F7` start prompt; write eight dim star characters; initialise title animation state (`ta`, `tm`, `ty`, `bd`, `tw`). `bd` is the bob direction and must not be reused elsewhere; `tw` is the twinkle phase. |
-| 1072–1088 | Read music-loop length from `$4206/$4207`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
+| 1072–1088 | Read music-loop length from `$7606/$7607`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
 | 1092–1097 | Every four jiffies, move the module, bob the LEM, co-register its fill and exhaust, alternate the exhaust enable bit, and twinkle selected stars. The twinkle phase is the bounded counter `tw=(tw+1)and3`, **not** `TI AND 8`: `TI` passes 32767 jiffies after roughly nine minutes of uptime and `AND` would then raise `ILLEGAL QUANTITY`. |
 
 [`tools/make-title-charset.py`](../tools/make-title-charset.py) copies the normal
@@ -296,11 +296,11 @@ addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
-| [`src/music.s`](../src/music.s) | `$4200-$43F0` | 16896 install; 16899 uninstall | Three-voice IRQ title music. `$4206/$4207` publishes the title song's length in jiffies. |
-| [`src/rng.s`](../src/rng.s) | `$4400-$4BFF` | 17408 collect; 17411 refill; 17420 wait | TOD/RNG collection, 1024-byte table at `$4800`, and jiffy-clock delays. |
+| [`src/music.s`](../src/music.s) | `$7600-$77EB` | 30208 install; 30211 uninstall | Three-voice IRQ title music. `$7606/$7607` publishes the title song's length in jiffies. |
+| [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
 
 The `wait` call reads its delay count from address 679. For example,
-`POKE 679,26:SYS 17420` waits about 26/60 of a second on both PAL and NTSC
+`POKE 679,26:SYS 30732` waits about 26/60 of a second on both PAL and NTSC
 because the KERNAL jiffy interrupt runs at 60 Hz.
 
 ## Variable cheat sheet
@@ -320,7 +320,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
 | `ta` / `tm` / `ty` / `bd` | Title animation time, module X, LEM Y, and LEM Y direction. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
-| `rb` / `ri` | RNG-table base `$4800` and next-byte index. |
+| `rb` / `ri` | RNG-table base `$7C00` and next-byte index. |
 
 ## Related docs
 

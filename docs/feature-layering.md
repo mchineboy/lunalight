@@ -33,6 +33,7 @@ altered.
 | Canonical build with opaque attitude-matched LEM fills and current title/attract fixes | 11,977-byte PRG | `$0801-$36C7` | `$41FF` | 2,872 bytes |
 | Canonical build with animated RAM-charset title tableau, attached exhaust and the title/attract regression fixes | 12,836-byte PRG | `$0801-$3A22` | `$41FF` | 2,013 bytes |
 | Canonical build with lunar-surface glyphs, starfield and shaded terrain | 13,142-byte PRG | `$0801-$3B54` | `$41FF` | 1,707 bytes |
+| Same code with music and RNG moved to `$7600-$7FFF` | 13,142-byte PRG | `$0801-$3B54` | `$75FF` | 15,019 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -54,8 +55,8 @@ Derived from those measurements:
   `tools/bank2-capacity.py` as `old_layout.headroom_bytes: -1580`.
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
-  remained free above the 11,433-byte code image; the lunar-surface build
-  retains **1,707 bytes** before music.
+  remained free above the 11,433-byte code image; the current build
+  retains **15,019 bytes** before music.
 - The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
@@ -123,12 +124,12 @@ Previously omitted: only 212 bytes remained when this layer was reached, and the
 preserved integrated candidate was 12,316 bytes ending `$381A`, 2,463 bytes past
 the sprite boundary.
 
-Now retained. `src/rng.s` loads at `$4400-$4BFF`
+Now retained. `src/rng.s` loads at `$7800-$7FFF` (`$4400-$4BFF` until the relocation below)
 (`static.rng_cpu_side_load_range`) between the music player and the relocated
 sprites (`static.rng_clear_of_code_and_sprites`,
 `static.assets_in_ascending_order`), and the canonical artifact covers it
-(`static.full_artifact_covers_rng`). `SYS 17408` collects TOD-phase entropy
-before the title; `SYS 17411` refills the table for each game.
+(`static.full_artifact_covers_rng`). `SYS 30720` collects TOD-phase entropy
+before the title; `SYS 30723` refills the table for each game.
 
 The verified flight drew procedural terrain across the lower rows
 (`flight.procedural_terrain_rows_present`) and five generated pads
@@ -591,6 +592,30 @@ bytes of compiled BASIC.
 Result: motion oracle 6 of 6 samples, 116 checks on the canonical artifact and 119
 on the capacity artifact.
 
+## Music and RNG moved to `$7600-$7FFF`
+
+The lunar-surface build left 171 bytes for new BASIC after the runtime reserve,
+while `$4C00-$83FF` was empty padding. The two modules now sit directly below
+`$8000`, which raises the code ceiling from `$41FF` to `$75FF`. The compiled code is
+the same size, and the load image is still 47,221 bytes.
+
+- `tools/music.cfg` and `tools/rng.cfg` take their base from the Makefile, so one
+  object links at both addresses. Bank-0 packages keep `$4200`/`$4400` because the
+  archived BASIC calls `SYS 16896`; `build/lunalight-bank0-blitz-full.prg` is
+  byte-identical to the one built before the move.
+- Stopping at `$8000` rather than `$8400` gives up 1 KB of code space. In return
+  `$8000-$83FF`, which the VIC can see in bank 2, is free for 16 sprite shapes.
+- MOSpeed's program ends at `$67B8`, below the player, so its assets are appended
+  and the hole-patching step (`tools/patch-assets.py`) is no longer used.
+- `static.basic_calls_match_module_addresses` ties the decimal `SYS` and `PEEK`
+  operands in BASIC to the module addresses. A stale table base would otherwise go
+  unnoticed: terrain would still draw, from constant bytes.
+
+Result: motion oracle 6 of 6 on both artifacts, 117 checks on the canonical build
+and 120 on the capacity build. The MOSpeed build boots and flies its demo.
+
+Sections above that describe earlier builds quote the addresses of their time.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -619,8 +644,8 @@ of heap through the message concatenations in lines 775, 778 and the post-mortem
 lines 1908/1912/1918, so `FRETOP` descends monotonically.
 
 BASIC's own collector cannot rescue this. It only triggers when `FRETOP` meets
-`STREND`, which is `$37DD` — below the RNG buffer at `$4800`, the RNG code at
-`$4400` and the music player at `$4200`. The heap therefore reaches the screen
+`STREND`, which is `$37DD` — below the RNG buffer, the RNG code and the music
+player (now `$7600-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
 matrix, 6,144 bytes down, long before any automatic collection.
 
 Measured on an unattended attract run of the pre-fix canonical PRG, sampling
@@ -752,7 +777,7 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 | --- | --- | --- |
 | Canonical code | `$0801-$3B54` | 13,140 loaded code bytes (13,142-byte PRG) |
 | Zero-filled runtime workspace for BASIC's variables | `$3B55-$4154` | 1,536 |
-| `0xAA` filler through the ceiling | `$4155-$41FF` | 171 |
+| `0xAA` filler through the ceiling | `$4155-$75FF` | 13,483 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -766,8 +791,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 171 bytes of contiguous filler plus the reserve above the
-code, well clear of the music player at `$4200`. The title's separate character
+still demonstrates 13,483 bytes of contiguous filler plus the reserve above the
+code, well clear of the music player at `$7600`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.

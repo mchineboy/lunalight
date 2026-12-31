@@ -57,11 +57,25 @@ PAD_EDGE_COLOR = 7
 # its palette, applied to the flag. The mast and base sit on the front sprite
 # against black sky, so the front sprite has to be the lighter of the pair, and
 # neither colour may be 11 or 12 because the terrain is painted in those greys.
-# The soundtrack belongs to the title screen alone. SYS 16896 points $0314 at
-# the player loaded at $4200; SYS 16899 restores the KERNAL vector, so flight
+# The soundtrack belongs to the title screen alone. SYS 30208 points $0314 at
+# the player loaded at $7600; SYS 30211 restores the KERNAL vector, so flight
 # and attract mode leave the SID to the engine and explosion effects.
-MUSIC_START = 0x4200
-MUSIC_END = 0x4400
+MUSIC_START = 0x7600
+MUSIC_END = 0x7800
+RNG_START = 0x7800
+RNG_TABLE = 0x7C00
+# Module addresses are bare decimals in BASIC, so a module that moved without its
+# callers would jump into empty RAM, and a stale table base would quietly feed
+# the terrain generator constant bytes instead of random ones.
+MODULE_CALLS = {
+    30: f"sys{RNG_START}:sys{MUSIC_START}:gosub1020:sys{MUSIC_START + 3}",
+    40: f"rb={RNG_TABLE}:",
+    1072: f"sl=peek({MUSIC_START + 6})+peek({MUSIC_START + 7})*256",
+    1100: f"sys{RNG_START + 3}",
+}
+MODULE_ENTRIES = {
+    MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+}
 TITLE_D018 = 0x12
 FLIGHT_D018 = 0x12
 TITLE_CHARSET_ADDRESS = 0x8800
@@ -414,7 +428,7 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         report.equal(
             "static.rng_cpu_side_load_range",
             hexrange(rng_addr, len(rng)),
-            "$4400-$4BFF",
+            f"${RNG_START:04X}-${RNG_TABLE + 0x3FF:04X}",
         )
         report.check(
             "static.rng_clear_of_code_and_sprites",
@@ -451,7 +465,7 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
                 and rng_addr + len(rng) - 1 < sprite_addr,
                 f"code end ${code_end:04X} < music ${music_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, music $4200, rng $4400, sprites $AE7C in ascending order",
+                "code, music $7600, rng $7800, sprites $AE7C in ascending order",
             )
     if args.filler is not None:
         start, end, value = args.filler
@@ -508,6 +522,23 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
     the craft and the centre bonus at line 740 is unreachable.
     """
     variant = source_lines(args.bank2_source)
+
+    calls_differ = [
+        line
+        for line, expected in MODULE_CALLS.items()
+        if expected not in _normalize(variant.get(line, ""))
+    ]
+    stray_calls = sorted(
+        {int(n) for text in variant.values() for n in re.findall(r"sys(\d+)", text)}
+        - MODULE_ENTRIES
+    )
+    report.check(
+        "static.basic_calls_match_module_addresses",
+        not calls_differ and not stray_calls,
+        {"differing_lines": calls_differ, "unknown_sys_targets": stray_calls},
+        f"music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
+        f"${RNG_TABLE:04X}, and no SYS to any other address",
+    )
 
     # (line, substring that must appear once whitespace is removed)
     required = {
@@ -2083,7 +2114,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--rng-prg",
         type=Path,
-        help="CPU-side RNG PRG expected at $4400-$4BFF",
+        help="CPU-side RNG PRG expected at $7800-$7FFF",
     )
     parser.add_argument("--music-prg", type=Path)
     parser.add_argument(
