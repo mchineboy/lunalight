@@ -167,7 +167,7 @@ when a displayed number gets shorter.
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
 | 770–780 | Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. An attract game-over goes back to line 20. |
-| 829–832 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, restore the flag/module sprites and announce the level. A crash skips this and retries the same ground. |
+| 829–831 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, and restore the flag/module sprites and status bar. A crash skips this and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
 | 836–837 | Park the lander, fill and exhaust at Y 28. Line 235 enables them before line 430 has moved them to the new spawn, so a stale position would flash on the terrain. |
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
@@ -186,6 +186,7 @@ next round with garbage shapes.
 | 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
 | 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, return to level 1, rebuild terrain, and continue. |
 | 982–986 | Centre a message on row 8, type one character at a time with SID clicks, wait 153 jiffies, then erase its full 40-column row. |
+| 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1196 erases it. |
 | 990–1010 | Clear SID registers, make the short click, wait one jiffy, and release the gate. |
 
 All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 30732`. This waits
@@ -219,15 +220,16 @@ damage there would also damage the collision surface.
 
 | Lines | What happens |
 | --- | --- |
-| 1100 | Clear the display, hide title sprites, refill the RNG table and reset the random index. |
+| 1100 | Clear the display, hide title sprites, refill the RNG table, reset the random index, and show the level message. |
 | 1101–1102 | Scatter 26 stars over columns 0–32 of rows 0–7. Those rows are above the lander at Y 120, where line 630 starts honouring collisions, so stars can never cause a crash. |
 | 1103–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 2–12. The noise gets more frequent with each level. |
 | 1136–1165 | Define five pad bands, choose a shifted ordering of height classes, choose each four-character-wide pad, and store both display and sprite-space geometry. Exactly one low pad becomes the refuel pad. |
 | 1144, 1167, 1191 | Drop one pad from level 3 and a second from level 5. A dropped pad has `pw(i)=0`, which every pad loop skips. |
 | 1168 | Lower the four height cells under each pad by one, so neighbouring slopes run down to the pad surface, which is the bottom pixel row of the cell above. |
 | 1170–1173 | Trim any column taller than both neighbours down to the taller one. This removes one-cell chimneys. |
+| 1174 | Print rows 12–23 as dark grey spaces. This sets the colour of all deep rock at once, so line 1186 only has to write glyphs. |
 | 1175–1179 | Classify each column's crest in `sg`: 0 level, 1/2 rising right (45 degrees / steep), 3/4 falling right, 5 peak. |
-| 1180–1190 | Paint the column downwards. Depth `d` and a random variant index the lookup table at `tb` for glyph and colour; about 1 rock cell in 26 becomes a crater. The crest glyph and the lower half of a steep slope override that. |
+| 1180–1190 | Paint the column: crest from the lookup table at `tb`, then rock to the bottom row. Rock glyphs are numbered 4 to a depth, so line 1175 reads the first code into `gb` and the loops compute the rest. `rp` runs through the RNG table directly and hands its position back to `ri` afterwards. About 1 column in 5 gets a crater in its first 3 rock cells. The lower half of a steep slope goes on last. |
 | 1192–1196 | Paint each pad surface green with yellow end caps, and a truss (229–231) in the row beneath. |
 | 1197–1200 | Compute the flag position and high-X masks, install the flag/module sprites, and restore the normal cursor tile. Line 1197 computes `fx`/`fm` and line 1198 computes `fh`/`fy` before `GOSUB 1210`; both tails must stay **unconditional**. Folding them into the `IF fx>255` clause makes 1197 fall through into 1198's `GOSUB 1197` and recurse without bound, which presents as a hang plus spreading RAM corruption right after the terrain is drawn. Line 840 re-enters here at 1197. |
 

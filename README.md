@@ -183,7 +183,7 @@ declares `.NOTPARALLEL`; do not run them with `make -j`.
 
 MOSpeed compiles the canonical source with the same music, RNG and rebased
 bank-2 sprite assets as the original-Blitz package. Its program ends at
-`$6C7B`, below the music player, so packaging appends the assets in ascending order
+`$6F5B`, below the music player, so packaging appends the assets in ascending order
 just as the canonical build does. MOSpeed remains an alternate compiler and does not replace the
 original-Blitz shipping artifact.
 
@@ -224,8 +224,8 @@ CPU-side load image, single `,8,1` load:
 
 | Range | Contents |
 | --- | --- |
-| `$0801`–`$3CA0` | Blitz machine code (13,474-byte PRG; 13,472 loaded code bytes) |
-| `$3CA1`–`$75FF` | Free: BASIC/Blitz variables and arrays grow up from here; 14,687 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 13,151-byte filler |
+| `$0801`–`$3D85` | Blitz machine code (13,703-byte PRG; 13,701 loaded code bytes) |
+| `$3D86`–`$75FF` | Free: BASIC/Blitz variables and arrays grow up from here; 14,458 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 12,922-byte filler |
 | `$7600`–`$77EB` | Three-voice title soundtrack player (loop length published at `$7606/$7607`); 20 bytes of slack before the RNG |
 | `$7800`–`$7BFF` | RNG entry points (`collect`, `refill`, `stir`, `wait`); see [`docs/lunalight-bas.md`](docs/lunalight-bas.md#embedded-machine-code-modules) |
 | `$7C00`–`$7FFF` | 1024-byte PRNG table BASIC PEEKs |

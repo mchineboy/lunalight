@@ -649,6 +649,8 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         837: "pokev+1,28:pokev+3,28:pokev+13,28",
         970: "lv=1:gosub986:gosub1100:goto840",
         1410: "pokev+1,12:pokev+3,12:pokev+21,12",
+        1100: "a$=\"{lgrn}level\"+str$(lv):gosub987",
+        1196: "nexti:gosub986",
         1144: "if(zz=4andlv>2)or(zz=5andlv>4)thenpw(i)=.:goto1166",
         1153: "pb(i)=pb(i)+50*lv-50",
         1923: "ifal=akorpw(al)=.then",
@@ -662,7 +664,8 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         "progression.source_rules",
         not progression_diff,
         {"differing": progression_diff},
-        "level step, off-screen lander parking, restart at level 1, pad thinning, "
+        "level step, level message shown while drawing, off-screen lander parking, "
+        "restart at level 1, pad thinning, "
         "pad value step, and a demo that never targets a missing pad",
     )
 

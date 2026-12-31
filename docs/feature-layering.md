@@ -35,6 +35,7 @@ altered.
 | Canonical build with lunar-surface glyphs, starfield and shaded terrain | 13,142-byte PRG | `$0801-$3B54` | `$41FF` | 1,707 bytes |
 | Same code with music and RNG moved to `$7600-$7FFF` | 13,142-byte PRG | `$0801-$3B54` | `$75FF` | 15,019 bytes |
 | Level progression and J-hook demo | 13,474-byte PRG | `$0801-$3CA0` | `$75FF` | 14,687 bytes |
+| Faster level changes | 13,703-byte PRG | `$0801-$3D85` | `$75FF` | 14,458 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -57,7 +58,7 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **14,687 bytes** before music.
+  retains **14,458 bytes** before music.
 - The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
@@ -662,8 +663,30 @@ and 129 on the capacity build. The canonical package was also run on a Commodore
 Ultimate (firmware 1.2.1): title, attract mode, a J-hook landing and the change to
 level 2 were confirmed by reading the machine's memory.
 
-A level change costs about 12 emulated seconds: 9 to generate and draw the ground,
-3 for the message. Keys are not read during it.
+## Faster level changes
+
+A level change took about 12 emulated seconds: 8.7 to generate and draw the ground,
+then 3.1 for the level message. It now takes about 6, still in BASIC:
+
+- The message goes up first and stays while the ground draws.
+- Painting fell from 5.9 to 2.5 seconds. Slope and crater tests run once per column
+  instead of once per cell, deep rock gets its colour from 12 printed rows, and
+  glyph codes are computed rather than looked up.
+
+| Step | Seconds |
+| --- | --- |
+| Clear, RNG refill and message | 0.65 |
+| Stars | 0.5 |
+| Heights, noise, pads, trim | 1.6 |
+| Colour rows | 0.2 |
+| Painting | 2.5 |
+| Pad tops and message erase | 0.3 |
+
+Measured at 5.7 seconds on a Commodore 64 Ultimate, from cleared screen to flight.
+All 126 canonical and 129 capacity checks pass, with the motion oracle 6 of 6 on both.
+
+Rewriting the noise and trim passes was also tried. It gave the same ground but no
+measurable gain, so it was dropped. Keys are not read during a level change.
 
 ## Bank-2 layout and register findings
 
@@ -824,9 +847,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$3CA0` | 13,472 loaded code bytes (13,474-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$3CA1-$42A0` | 1,536 |
-| `0xAA` filler through the ceiling | `$42A1-$75FF` | 13,151 |
+| Canonical code | `$0801-$3D85` | 13,701 loaded code bytes (13,703-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$3D86-$4385` | 1,536 |
+| `0xAA` filler through the ceiling | `$4386-$75FF` | 12,922 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -840,7 +863,7 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 13,151 bytes of contiguous filler plus the reserve above the
+still demonstrates 12,922 bytes of contiguous filler plus the reserve above the
 code, well clear of the music player at `$7600`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is

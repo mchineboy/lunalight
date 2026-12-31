@@ -106,7 +106,6 @@
   829 rem a landing earns the next level and new ground; a crash retries this one
   830 iflz=.then835
   831 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500
-  832 a$="{lgrn}level"+str$(lv):gosub982
   835 ifamthengosub1920
   836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
   837 pokev+1,28:pokev+3,28:pokev+13,28
@@ -120,6 +119,7 @@
   983 gosub990:next
   984 poke679,153:sys30732:ifnfgoto960
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
+  987 gosub990:print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);a$;:return
   990 forl=54272to54296:pokel,0:next
   1000 poke54296,10:poke54277,64:poke54273,17:poke54272,37:poke54276,17
   1010 poke679,1:sys30732:poke54276,16:return
@@ -152,7 +152,7 @@
   1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
   1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
   1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
-  1100 print"{clr}":pokev+21,0:sys30723:ri=.
+  1100 print"{clr}":pokev+21,0:sys30723:ri=.:a$="{lgrn}level"+str$(lv):gosub987
   1101 fori=1to26:gosub900:c=int(rv*33/256):gosub900:pk=33792+c+40*(rvand7)
   1102 pokepk,248-2*(rv>223):pokepk+bc,peek(tb+56+(rvand24)/8):next
   1103 hh=3:sg=.
@@ -192,22 +192,28 @@
   1170 forc=1to38:ht=h(c-1):ifh(c+1)>htthenht=h(c+1)
   1172 ifh(c)>htthenh(c)=ht
   1173 next
-  1175 forc=0to39:ht=h(c):hl=ht:hr=ht:ifc>.thenhl=h(c-1)
-  1176 ifc<39thenhr=h(c+1)
-  1177 sg=.:ifhl<htthensg=1-(hl<ht-1)
+  1174 poke214,11:print:print"{rvof}{gry1}";:fori=1to12:printbl$;:next
+  1175 gb=peek(tb+4)-4:rp=rb+ri:ht=h(0):hl=ht:forc=0to39:hr=ht:ifc<39thenhr=h(c+1)
+  1176 pk=sn+(13-ht)*40+c:pc=pk:sg=.:ifhl>=htthenifhr>=htthen1181
+  1177 ifhl<htthensg=1-(hl<ht-1)
   1178 ifhr<htthenifsg>.thensg=5
   1179 ifhr<htthenifsg=.thensg=3-(hr<ht-1)
-  1180 forln=13-htto12:d=ln-13+ht:ifd>7thend=7
-  1181 gosub900:sc=peek(tb+d*4+(rvand3)):tc=peek(tb+32+d):ifd>.thenifd<4thenifrv<16thensc=251
-  1182 ifd=.thenifsg>.thensc=peek(tb+40+sg):tc=peek(tb+48+sg)
-  1183 ifd=1thenifsg=2orsg=4thensc=peek(tb+40+sg)+1:tc=peek(tb+48+sg)
-  1184 pk=sn+ln*40+c:pokepk,sc:pokepk+bc,tc
-  1190 nextln:nextc
+  1180 pokepk,peek(tb+40+sg):pokepk+bc,peek(tb+48+sg):goto1182
+  1181 pokepk,peek(tb+(peek(rp)and3)):pokepk+bc,15:rp=rp+1
+  1182 hl=ht:ht=ht-1:d=ht:ifd>3thend=3
+  1183 fori=1tod:pc=pc+40:pokepc,gb+i*4+(peek(rp)and3):pokepc+bc,12:rp=rp+1:next
+  1184 ifht<4then1188
+  1185 d=ht:ifd>7thend=7
+  1186 fori=4tod:pc=pc+40:pokepc,gb+i*4+(peek(rp)and3):rp=rp+1:next
+  1187 ifht>7thenfori=8toht:pc=pc+40:pokepc,gb+28+(peek(rp)and3):rp=rp+1:next
+  1188 rv=peek(rp):rp=rp+1:ifrv<48thend=1+int(rv/16):ifd<=htthenpokepk+d*40,251
+  1189 ifsg=2orsg=4thenpokepk+40,peek(tb+40+sg)+1:pokepk+40+bc,peek(tb+48+sg)
+  1190 ht=hr:nextc:ri=rp-rb
   1191 fori=1to5:ifpw(i)=.then1196
   1192 cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
   1194 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:pokepk+c+40,230:pokepk+c+40+bc,12:nextc
   1195 pokepk+cs+bc,7:pokepk+ce+bc,7:pokepk+cs+40,229:pokepk+ce+40,231
-  1196 nexti
+  1196 nexti:gosub986
   1197 fx=px(rz)-3:fm=.:iffx>255thenfm=48:fx=fx-256
   1198 fh=67+fm:fy=py(rz)-5:gosub1210
   1200 poke56295,14:poke34791,160:print"{home}":return
