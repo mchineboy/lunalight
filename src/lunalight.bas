@@ -2,8 +2,8 @@
   20 clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5),ph(5),h(39)
   30 sys17408:sys16896:gosub1020:sys16899:gosub990
-  40 poke55,0:poke56,160:poke53269,0:poke53272,20:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=18432:rz=1
-  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:lc=55296
+  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=18432:rz=1
+  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:tb=36672
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
@@ -146,8 +146,10 @@
   1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
   1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
   1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
-  1100 print"{clr}":pokev+21,0:sys17411:ri=.:tc=12:td=11
-  1102 hh=3:sg=.
+  1100 print"{clr}":pokev+21,0:sys17411:ri=.
+  1101 fori=1to26:gosub900:c=int(rv*33/256):gosub900:pk=33792+c+40*(rvand7)
+  1102 pokepk,248-2*(rv>223):pokepk+bc,peek(tb+56+(rvand24)/8):next
+  1103 hh=3:sg=.
   1110 forc=0to39:ifsg>0then1122
   1115 gosub900:tg=1+int(rv*12/256):gosub900:sg=3+int(rv*5/256)
   1120 iftg=hhthentg=13-hh
@@ -176,16 +178,24 @@
   1163 ifcs-d>=.thenifhh>=4andhh<=8thenh(cs-d)=hh+int(d/2)
   1164 ifce+d<40thenifhh>=4andhh<=8thenh(ce+d)=hh+int(d/2)
   1165 nextd:py(i)=242-hh*8:px(i)=24+cs*8:nexti
-  1175 forc=0to39:ht=h(c):hl=.:hr=.:ifc>.thenhl=h(c-1)
+  1168 fori=1to5:forc=0to3:h((px(i)-24)/8+c)=ph(i)-1:nextc:nexti
+  1170 forc=1to38:ht=h(c-1):ifh(c+1)>htthenht=h(c+1)
+  1172 ifh(c)>htthenh(c)=ht
+  1173 next
+  1175 forc=0to39:ht=h(c):hl=ht:hr=ht:ifc>.thenhl=h(c-1)
   1176 ifc<39thenhr=h(c+1)
-  1177 forln=13-htto12:sc=160:ifln=13-htthenifhr>htthensc=108
-  1178 ifln=13-htthenifsc=160thenifhl>htthensc=123
-  1180 pk=sn+ln*40+c:pokepk,sc:gosub900:pokepk+bc,tc:if(rvand3)=1thenpokepk+bc,td
-  1185 ifrv=.thenpokepk,160:pokepk+bc,1
+  1177 sg=.:ifhl<htthensg=1-(hl<ht-1)
+  1178 ifhr<htthenifsg>.thensg=5
+  1179 ifhr<htthenifsg=.thensg=3-(hr<ht-1)
+  1180 forln=13-htto12:d=ln-13+ht:ifd>7thend=7
+  1181 gosub900:sc=peek(tb+d*4+(rvand3)):tc=peek(tb+32+d):ifd>.thenifrv<10thensc=251
+  1182 ifd=.thenifsg>.thensc=peek(tb+40+sg):tc=peek(tb+48+sg)
+  1183 ifd=1thenifsg=2orsg=4thensc=peek(tb+40+sg)+1:tc=peek(tb+48+sg)
+  1184 pk=sn+ln*40+c:pokepk,sc:pokepk+bc,tc
   1190 nextln:nextc
   1192 fori=1to5:cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
-  1195 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:nextc
-  1196 pokepk+cs+bc,7:pokepk+ce+bc,7:nexti
+  1195 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:pokepk+c+40,230:pokepk+c+40+bc,12:nextc
+  1196 pokepk+cs+bc,7:pokepk+ce+bc,7:pokepk+cs+40,229:pokepk+ce+40,231:nexti
   1197 fx=px(rz)-3:fm=.:iffx>255thenfm=48:fx=fx-256
   1198 fh=67+fm:fy=py(rz)-5:gosub1210
   1200 poke56295,14:poke34791,160:print"{home}":return

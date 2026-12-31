@@ -89,8 +89,8 @@ RNG_SRC   := $(SRC_DIR)/rng.s
 RNG_CFG   := $(TOOLS_DIR)/rng.cfg
 RNG_OBJ   := $(BUILD_DIR)/rng.o
 RNG_PRG   := $(BUILD_DIR)/rng.prg
-# Title-only RAM character set at $8800.  It copies the normal ROM glyphs and
-# replaces only the logo/star codes, then the title selects it with $D018=$12.
+# RAM character set at $8800 for title and flight. It copies the ROM glyphs and
+# replaces the logo, star and lunar-surface codes; $D018=$12 selects it.
 TITLE_CHARSET_TOOL := $(TOOLS_DIR)/make-title-charset.py
 TITLE_CHARSET := $(BUILD_DIR)/title-charset.prg
 

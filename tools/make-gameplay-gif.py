@@ -90,7 +90,10 @@ def advance_jiffies(monitor: ViceMonitor, count: int) -> None:
     while True:
         current = jiffy_value(monitor.memory_paused(0x00A0, 0x00A2))
         remaining = (target - current) % 5184000
-        if remaining == 0:
+        # The emulator free-runs in warp between monitor calls, so it can step
+        # past the target. The remainder then wraps to nearly a full day; treat
+        # that as arrived rather than waiting for the clock to come round again.
+        if remaining == 0 or remaining > count:
             return
         if remaining > 2:
             monitor.stop_on_store(0x00A2)

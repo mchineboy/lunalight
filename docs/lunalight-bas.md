@@ -26,7 +26,7 @@ Several conventions make it easier to read:
   as `187` means the shape at bank base `$8000 + 187 * 64`.
 
 The game uses VIC bank 2: screen matrix `$8400`, sprite-pointer table `$87F8`,
-title character set `$8800`, character ROM `$9000`, and sprite payload starting
+shared RAM character set `$8800`, character ROM `$9000`, and sprite payload starting
 at `$AE7C`.
 
 ## Program flow
@@ -60,7 +60,8 @@ score. Any key or joystick input during the demo returns to the cold-start title
 | 25 | Dimension the six pad arrays and the 40-cell terrain-height array. | `DIM` reserves indexed storage before play begins. |
 | 30 | Call RNG `collect`, install title music, call the title routine, then uninstall and clear the SID. | The order is load-bearing: the entropy collector uses SID voice 3, which the music IRQ would otherwise overwrite. |
 
-`$D018=$14` selects screen `$8400` and the character ROM image at `$9000`.
+`$D018=$14` selects screen `$8400` and the character ROM image at `$9000`. It is
+only a boot value: the title and flight both switch to the RAM set with `$12`.
 Writing `$18` instead would point the VIC at blank RAM at `$A000`; the display
 would disappear and the sprite/background collision latch used for landing would
 not work.
@@ -69,8 +70,8 @@ not work.
 
 | Lines | What happens |
 | --- | --- |
-| 40 | Assert `MEMSIZ=$A000`, disable title sprites, restore `$D018=$14`, clear the screen, and cache VIC (`v`), SID (`s`), screen (`sn`), colour RAM (`bc`), and RNG-table (`rb`) addresses. |
-| 50 | Define the HUD label strings, initial spawn position/momentum (`ep`/`hp`), and colour-RAM base `lc`. |
+| 40 | Assert `MEMSIZ=$A000`, disable title sprites, assert `$D018=$12`, clear the screen, and cache VIC (`v`), SID (`s`), screen (`sn`), colour RAM (`bc`), and RNG-table (`rb`) addresses. |
+| 50 | Define the HUD label strings, initial spawn position/momentum (`ep`/`hp`), and the terrain lookup-table base `tb` (`$8F40`). |
 | 60 | Set sprite-pointer base `pn=$87F8`, fuel, lives, next spawn speed, and command-module X; build terrain with `GOSUB 1100`. Attract mode also picks its first target. |
 | 70–80 | Give sprites 2 and 3 the Earth shapes (253 and 254), colours, and shared position `(60,60)`. Sprite 3 is the blue disc; sprite 2 supplies white detail. |
 | 90 | Start a round: `po` is lander Y, `pp` is lander X, and `hm` is horizontal momentum. |
@@ -190,37 +191,41 @@ for KERNAL jiffies rather than burning CPU cycles in an empty `FOR` loop.
 
 ## Title tableau and attract idle (1020–1097)
 
-The title is a title-only graphics mode. It uses its own RAM character set and
-all eight sprites, then line 40 returns the machine to the normal flight mode.
+The title uses the shared RAM character set and all eight sprites, then line 40 returns the machine to the normal flight mode.
 
 | Lines | What happens |
 | --- | --- |
-| 1020 | Turn off inherited sprites, select title character RAM with `$D018=$12`, clear the screen, and set border/background colours. |
+| 1020 | Turn off inherited sprites, select character RAM with `$D018=$12`, clear the screen, and set border/background colours. |
 | 1025–1028 | Assign all eight title sprite pointers, positions, colours, and normal-priority settings. The title scene uses LEM outline/fill/exhaust, Earth pair, flag pair, and module. |
 | 1030–1035 | Print the text title, then replace its letter cells with custom character codes 240–247 to make the chunky logo. |
-| 1040–1070 | Print license/contributor credits and the `F7` start prompt; write eight dim star characters; initialise title animation state (`ta`, `tm`, `ty`, `bd`, `tw`). `bd` is the bob direction and must stay separate from terrain colour `td`; `tw` is the twinkle phase. |
+| 1040–1070 | Print license/contributor credits and the `F7` start prompt; write eight dim star characters; initialise title animation state (`ta`, `tm`, `ty`, `bd`, `tw`). `bd` is the bob direction and must not be reused elsewhere; `tw` is the twinkle phase. |
 | 1072–1088 | Read music-loop length from `$4206/$4207`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
 | 1092–1097 | Every four jiffies, move the module, bob the LEM, co-register its fill and exhaust, alternate the exhaust enable bit, and twinkle selected stars. The twinkle phase is the bounded counter `tw=(tw+1)and3`, **not** `TI AND 8`: `TI` passes 32767 jiffies after roughly nine minutes of uptime and `AND` would then raise `ILLEGAL QUANTITY`. |
 
 [`tools/make-title-charset.py`](../tools/make-title-charset.py) copies the normal
-character ROM into `$8800-$8FFF` and replaces only the logo and star glyphs.
+character ROM into `$8800-$8FFF` and replaces the logo, star and lunar-surface
+codes.
 That page lies in the string heap's descent path, but **do not** lower `MEMSIZ`
 to `$8800` to protect it: `MEMSIZ` is the top of string space, so the heap's
 first byte would be `$87FF` and the collection forced by line 840 would rewrite
 the sprite pointers at `$87F8-$87FF`. `MEMSIZ` stays at `$A000` and that same
 per-round collection is what keeps the heap clear of `$8FFF`. Line 40 asserts
-`MEMSIZ=$A000` and restores `$D018=$14`; the latter is required for the visible
-character ROM and landing collision latch.
+`MEMSIZ=$A000` and `$D018=$12`; flight draws the ground from the same page, so
+damage there would also damage the collision surface.
 
 ## Procedural terrain and pads (1100–1200)
 
 | Lines | What happens |
 | --- | --- |
-| 1100 | Clear the display, hide title sprites, refill the RNG table, reset the random index, and choose terrain greys. |
-| 1102–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 1–12. |
+| 1100 | Clear the display, hide title sprites, refill the RNG table and reset the random index. |
+| 1101–1102 | Scatter 26 stars over columns 0–32 of rows 0–7. Those rows are above the lander at Y 120, where line 630 starts honouring collisions, so stars can never cause a crash. |
+| 1103–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 1–12. |
 | 1136–1165 | Define five pad bands, choose a shifted ordering of height classes, choose each four-character-wide pad, and store both display and sprite-space geometry. Exactly one low pad becomes the refuel pad. |
-| 1175–1190 | Paint each terrain cell into screen RAM and colour RAM. Slope glyphs 108/123 are used at height transitions; solid terrain uses reverse space 160. |
-| 1192–1196 | Paint each pad surface green with yellow end caps. |
+| 1168 | Lower the four height cells under each pad by one, so neighbouring slopes run down to the pad surface, which is the bottom pixel row of the cell above. |
+| 1170–1173 | Trim any column taller than both neighbours down to the taller one. This removes one-cell chimneys. |
+| 1175–1179 | Classify each column's crest in `sg`: 0 level, 1/2 rising right (45 degrees / steep), 3/4 falling right, 5 peak. |
+| 1180–1190 | Paint the column downwards. Depth `d` and a random variant index the lookup table at `tb` for glyph and colour; about 1 rock cell in 26 becomes a crater. The crest glyph and the lower half of a steep slope override that. |
+| 1192–1196 | Paint each pad surface green with yellow end caps, and a truss (229–231) in the row beneath. |
 | 1197–1200 | Compute the flag position and high-X masks, install the flag/module sprites, and restore the normal cursor tile. Line 1197 computes `fx`/`fm` and line 1198 computes `fh`/`fy` before `GOSUB 1210`; both tails must stay **unconditional**. Folding them into the `IF fx>255` clause makes 1197 fall through into 1198's `GOSUB 1197` and recurse without bound, which presents as a hang plus spreading RAM corruption right after the terrain is drawn. Line 840 re-enters here at 1197. |
 
 The pad width is always four glyphs, or 32 pixels. Because the LEM is 24 pixels
@@ -313,7 +318,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `tp` / `pt` / `bs` / `hs` | Turn points, session score, centre bonus, high score. |
 | `nm` / `nf` / `cr` | LEMs remaining, game-over flag, crash-resolution flag. |
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
-| `ta` / `tm` / `ty` / `td` | Title animation time, module X, LEM Y, and LEM Y direction. |
+| `ta` / `tm` / `ty` / `bd` | Title animation time, module X, LEM Y, and LEM Y direction. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
 | `rb` / `ri` | RNG-table base `$4800` and next-byte index. |
 

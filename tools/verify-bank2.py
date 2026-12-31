@@ -34,11 +34,18 @@ CURSOR_DOWN = b"\x11"
 PAUSE_TILE = 134
 PAUSE_COLOR = 7
 UNPAUSED_TILE = 160
-# Procedural terrain paints reverse-video spaces (screen code 160) across the
-# lower rows and pad surfaces as screen code 100 with a green (5) body flanked by
-# grey (7) edge cells in colour RAM. Pads are placed by the RNG each game, so the
-# harness proves the pads are *rendered* rather than asserting fixed positions.
-TERRAIN_TILE = 160
+# Procedural terrain paints the lunar glyphs of tools/make-title-charset.py
+# (codes 192-231 plus crater 251) across the lower rows, and pad surfaces as
+# screen code 100 with a green (5) body flanked by yellow (7) edge cells in
+# colour RAM. Pads are placed by the RNG each game, so the harness proves the
+# pads are *rendered* rather than asserting fixed positions.
+TERRAIN_TILES = frozenset(range(192, 232)) | {251}
+# Stars share the background with the terrain, so they latch $D01F like any other
+# character. Line 630 ignores collisions until the lander is below Y 120, whose
+# top edge is in character row 8, so stars are only safe in rows 0-7.
+STAR_TILES = frozenset((248, 250))
+STAR_LAST_ROW = 7
+HUD_FIRST_COLUMN = 33
 PAD_SURFACE_TILE = 100
 PAD_BODY_COLOR = 5
 PAD_EDGE_COLOR = 7
@@ -56,7 +63,9 @@ PAD_EDGE_COLOR = 7
 MUSIC_START = 0x4200
 MUSIC_END = 0x4400
 TITLE_D018 = 0x12
+FLIGHT_D018 = 0x12
 TITLE_CHARSET_ADDRESS = 0x8800
+CHARSET_END = 0x8FFF
 # MEMSIZ must stay at $A000 on the title as well as in flight. Lowering it to
 # the title character page put the top of the descending string heap at $87FF,
 # straight over the sprite pointers at $87F8-$87FF, so the forced collection in
@@ -1099,7 +1108,10 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         # the player before an automatic collection ever triggered. Line 840
         # therefore forces one collection per round. Seed FRETOP next to the
         # screen and require the demo to haul it back.
-        heap_seed = session.screen_base + 0x0500
+        # Flight draws from the character page at $8800-$8FFF, so the seed sits
+        # just above that page: any lower and the harness itself would overwrite
+        # live glyphs.
+        heap_seed = CHARSET_END + 0x0101
         zp = monitor.memory_paused(0x33, 0x38)
         memsiz = zp[4] | zp[5] << 8
         monitor.set_memory(0x33, bytes((heap_seed & 0xFF, heap_seed >> 8)))
@@ -1232,6 +1244,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             f"lowest FRETOP ${heap_low:04X}, screen matrix "
             f"${session.screen_base:04X}-${session.screen_base + 0x03FF:04X}",
             "string allocations never descend into the screen matrix",
+        )
+        report.check(
+            "strings.heap_clear_of_character_page",
+            heap_low > CHARSET_END,
+            f"lowest FRETOP ${heap_low:04X}, character page "
+            f"${TITLE_CHARSET_ADDRESS:04X}-${CHARSET_END:04X}",
+            "string allocations never descend into the live flight glyphs",
         )
         report.check(
             "attract.final_input_exit_returns_to_title",
@@ -1421,7 +1440,7 @@ def check_flight(session: Session, report: Report) -> None:
     }
 
     colors = list(monitor.memory_paused(0xD800, 0xDBE7))
-    # Terrain is drawn with reverse-video spaces, which decode to blanks, so
+    # Terrain is drawn with custom glyphs, which decode to blanks, so
     # measure the raw screen codes instead of the decoded text.
     codes = session.screen_codes()
     terrain = [
@@ -1435,6 +1454,58 @@ def check_flight(session: Session, report: Report) -> None:
         terrain,
         "at least 8 rows from row 12 down holding non-space screen codes",
     )
+
+    # Every cell from a column's first rock or pad tile down to the status bar
+    # must be a lunar glyph; a gap would be a hole in the collision surface.
+    strays: list[list[int]] = []
+    slopes = 0
+    for col in range(40):
+        column = [codes[row * 40 + col] for row in range(12, 24)]
+        top = next((i for i, code in enumerate(column) if code != 32), None)
+        if top is None:
+            strays.append([12, col, 32])
+            continue
+        slopes += column[top] in range(222, 229)
+        strays.extend(
+            [12 + i, col, code]
+            for i, code in enumerate(column)
+            if i >= top and code not in TERRAIN_TILES and code != PAD_SURFACE_TILE
+        )
+    report.check(
+        "flight.surface_is_unbroken_lunar_glyphs",
+        not strays and slopes >= 4,
+        {"stray_cells": strays[:6], "sloped_columns": slopes},
+        "all 40 columns solid from crest to status bar, at least 4 sloped",
+    )
+    stars = [
+        divmod(index, 40)
+        for index, code in enumerate(codes[:1000])
+        if code in STAR_TILES
+    ]
+    report.check(
+        "flight.stars_clear_of_collision_rows_and_hud",
+        len(stars) >= 10
+        and all(r <= STAR_LAST_ROW and c < HUD_FIRST_COLUMN for r, c in stars),
+        {
+            "stars": len(stars),
+            "lowest_row": max((r for r, _ in stars), default=None),
+            "rightmost_column": max((c for _, c in stars), default=None),
+        },
+        f"at least 10 stars, none below row {STAR_LAST_ROW} or right of column "
+        f"{HUD_FIRST_COLUMN - 1}",
+    )
+    if session.args.title_charset is not None:
+        charset_addr, charset = load_prg(session.args.title_charset)
+        resident = monitor.memory_paused(
+            charset_addr, charset_addr + len(charset) - 1, session.ram
+        )
+        report.check(
+            "flight.glyph_page_intact",
+            resident == charset,
+            f"{sum(1 for a, b in zip(resident, charset) if a != b)} byte(s) differ",
+            f"${charset_addr:04X}-${charset_addr + len(charset) - 1:04X} identical "
+            f"to {session.args.title_charset.name}",
+        )
 
     # Pads are the RNG-placed runs of the pad-surface tile (100). Their exact
     # columns vary per game, so group contiguous runs and prove each carries the
@@ -1481,7 +1552,7 @@ def check_flight(session: Session, report: Report) -> None:
             "well_formed": len(well_formed),
             "sample": well_formed[0] if well_formed else None,
         },
-        "at least 3 four-cell pads with a green (5) body flanked by grey (7) edges",
+        "at least 3 four-cell pads with a green (5) body flanked by yellow (7) edges",
     )
     report.check(
         "flight.hud_row_present",
@@ -2035,7 +2106,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--screen-base", type=address, default=0x8400)
     parser.add_argument("--pointer-base", type=address, default=0x87F8)
     parser.add_argument("--vic-bank", type=int, choices=(0, 1, 2, 3), default=2)
-    parser.add_argument("--expect-d018", type=address, default=0x14)
+    parser.add_argument("--expect-d018", type=address, default=FLIGHT_D018)
     parser.add_argument(
         "--patch-d018",
         type=address,

@@ -32,6 +32,7 @@ altered.
 | Canonical build with the tempo-derived attract deadline | 11,862-byte PRG | `$0801-$3654` | `$41FF` | 2,987 bytes |
 | Canonical build with opaque attitude-matched LEM fills and current title/attract fixes | 11,977-byte PRG | `$0801-$36C7` | `$41FF` | 2,872 bytes |
 | Canonical build with animated RAM-charset title tableau, attached exhaust and the title/attract regression fixes | 12,836-byte PRG | `$0801-$3A22` | `$41FF` | 2,013 bytes |
+| Canonical build with lunar-surface glyphs, starfield and shaded terrain | 13,142-byte PRG | `$0801-$3B54` | `$41FF` | 1,707 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -53,9 +54,9 @@ Derived from those measurements:
   `tools/bank2-capacity.py` as `old_layout.headroom_bytes: -1580`.
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
-  remained free above the 11,433-byte code image; the current title tableau build
-  retains **2,013 bytes** before music.
-- The current code would overrun the old bank-0 sprite start by **2,983 bytes**;
+  remained free above the 11,433-byte code image; the lunar-surface build
+  retains **1,707 bytes** before music.
+- The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -562,15 +563,43 @@ bit because it is one of the landing lines held byte-identical to the bank-0
 fallback, hence the restore in 1212. It was `peek(v+21)or160` for the field and
 module; the LEM fill made it `or162`.
 
+## Lunar surface, starfield and shaded terrain
+
+Flight used to paint solid reverse spaces in two greys at random, with quarter-block
+corners, under an empty sky. It now draws from the `$8800` character set the title
+already carried, so there is no new asset and no longer load. Measured cost: 306
+bytes of compiled BASIC.
+
+- **Shading.** A C64 character cell holds one colour, so depth is carried by dither
+  density. `tools/make-title-charset.py` derives every rock glyph from one brightness
+  curve and divides by the luminance of the grey in use, which hides the steps
+  between colours 15, 12 and 11.
+- **Table-driven painter.** Glyph and colour come from a 64-byte table stored in
+  eight unused character codes (`$8F40`). BASIC only computes depth and crest shape.
+- **Collision.** Crests, slopes and trusses all have a solid edge, and pad code 100
+  keeps its ROM shape. Slopes occupy less of the cell than the full blocks they
+  replace, and a mid-height pad no longer has an 8-pixel wall at each end, so a
+  slightly off-centre approach is a little more forgiving. The landing gates and
+  scoring are unchanged.
+- **Stars** occupy rows 0-7 only. Line 630 honours the collision latch below sprite
+  Y 120, whose top edge falls in row 8.
+
+`make verify-bank2` gained `flight.surface_is_unbroken_lunar_glyphs`,
+`flight.stars_clear_of_collision_rows_and_hud`, `flight.glyph_page_intact` and
+`strings.heap_clear_of_character_page`. The heap-reclamation check used to seed
+`FRETOP` at `$8900`, inside the page flight now draws from; it seeds at `$9100`.
+Result: motion oracle 6 of 6 samples, 116 checks on the canonical artifact and 119
+on the capacity artifact.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
 `$8400`/`$87F8` (`poke648,132`), and the unchanged sprite payload is rebased from
 `$2E7C` to `$AE7C`. Both title and flight use `$DD00=$C5`, VIC bank `$8000`,
-screen matrix `$8400` and `hibase=$84`. Flight selects the character ROM at
-`$9000` with `$D018=$14` (read back as `$15`, bit 0 unused). The title instead
-selects its copied-and-patched RAM character set at `$8800` with `$D018=$12`.
-Line 40 restores the flight value before any collision-sensitive gameplay frame.
+screen matrix `$8400` and `hibase=$84`. Both select the
+copied-and-patched RAM character set at `$8800` with `$D018=$12` (read back as
+`$13`, bit 0 unused). Until the lunar-surface layer, flight used the character ROM
+at `$9000` with `$D018=$14`; that value is now written only during boot.
 
 `$D018=$18` selects blank RAM at `$A000`, which makes the display invisible and
 prevents the sprite/background collision latch that gates landing.
@@ -721,9 +750,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$3A22` | 12,834 loaded code bytes (12,836-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$3A23-$4022` | 1,536 |
-| `0xAA` filler through the ceiling | `$4023-$41FF` | 477 |
+| Canonical code | `$0801-$3B54` | 13,140 loaded code bytes (13,142-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$3B55-$4154` | 1,536 |
+| `0xAA` filler through the ceiling | `$4155-$41FF` | 171 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -737,7 +766,7 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 477 bytes of contiguous filler plus the reserve above the
+still demonstrates 171 bytes of contiguous filler plus the reserve above the
 code, well clear of the music player at `$4200`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
