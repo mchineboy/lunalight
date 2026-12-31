@@ -644,9 +644,31 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         "every generated landing pad is exactly four character cells wide",
     )
 
+    progression = {
+        831: "lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188",
+        837: "pokev+1,28:pokev+3,28:pokev+13,28",
+        970: "lv=1:gosub986:gosub1100:goto840",
+        1410: "pokev+1,12:pokev+3,12:pokev+21,12",
+        1144: "if(zz=4andlv>2)or(zz=5andlv>4)thenpw(i)=.:goto1166",
+        1153: "pb(i)=pb(i)+50*lv-50",
+        1923: "ifal=akorpw(al)=.then",
+    }
+    progression_diff = [
+        line
+        for line, expected in progression.items()
+        if _normalize(expected) not in _normalize(variant.get(line, ""))
+    ]
+    report.check(
+        "progression.source_rules",
+        not progression_diff,
+        {"differing": progression_diff},
+        "level step, off-screen lander parking, restart at level 1, pad thinning, "
+        "pad value step, and a demo that never targets a missing pad",
+    )
+
     planned_miss = {
         1925: "tx=px(al)+4:af=(af+1)and3:ifaf=.thentx=px(al)-16",
-        1926: "ap=.:return",
+        1926: "ap=.:wo=.:return",
     }
     planned_miss_diff = [
         line
@@ -713,6 +735,7 @@ class Session:
         pointer_base: int | None = None,
         shot_prefix: str | None = None,
         control_port_io: bool = False,
+        warp: bool = False,
     ):
         self.args = args
         self.prg = prg if prg is not None else args.prg
@@ -740,6 +763,8 @@ class Session:
         ]
         if control_port_io:
             command.extend(("-controlport2device", "37"))
+        if warp:
+            command.append("-warp")
         command.extend(("-autostart", str(self.prg.resolve())))
         self.log = args.log.open("ab")
         self.vice = subprocess.Popen(
@@ -1081,12 +1106,94 @@ def status_values(screen: list[str]) -> tuple[int | None, int | None, int | None
     )
 
 
+def expected_pads(level: int) -> int:
+    """Pads offered at a level: line 1144 drops one at level 3 and one at 5."""
+    return 5 - (level > 2) - (level > 4)
+
+
+def ground_state(session: Session) -> dict[str, Any]:
+    """Level shown in the status bar, plus the terrain and its pads."""
+    codes = session.screen_codes()
+    match = re.search(r"\blv\s*(\d+)", decode_screen(codes)[24])
+    ground = codes[12 * 40 : 24 * 40]
+    pads = len(re.findall(bytes((PAD_SURFACE_TILE,)) + b"+", ground))
+    return {
+        "level": int(match.group(1)) if match else None,
+        "pads": pads,
+        "ground": ground,
+    }
+
+
+def check_progression(rounds: list[dict[str, Any]], report: Report) -> None:
+    """A landing must bring the next level and new ground; a crash neither."""
+    summary = [
+        {key: entry.get(key) for key in ("level", "pads", "landed")}
+        | {"new_ground": index > 0 and entry["ground"] != rounds[index - 1]["ground"]}
+        for index, entry in enumerate(rounds)
+    ]
+    landed = [
+        (before, after)
+        for before, after in zip(rounds, rounds[1:])
+        if after["landed"]
+    ]
+    crashed = [
+        (before, after)
+        for before, after in zip(rounds, rounds[1:])
+        if not after["landed"]
+    ]
+    report.equal("progression.starts_at_level_one", rounds[0]["level"], 1)
+    report.check(
+        "progression.landing_brings_next_level_and_new_ground",
+        bool(landed)
+        and all(
+            after["level"] == (before["level"] or 0) + 1
+            and after["ground"] != before["ground"]
+            for before, after in landed
+        ),
+        summary,
+        "every landing raises the level by one and redraws the terrain",
+    )
+    report.check(
+        "progression.crash_retries_the_same_ground",
+        bool(crashed)
+        and all(
+            after["level"] == before["level"] and after["ground"] == before["ground"]
+            for before, after in crashed
+        ),
+        summary,
+        "a crash keeps both the level and the terrain",
+    )
+    report.check(
+        "progression.pads_thin_out_with_level",
+        all(entry["pads"] == expected_pads(entry["level"] or 0) for entry in rounds),
+        summary,
+        "5 pads at levels 1-2, 4 at levels 3-4, 3 from level 5",
+    )
+    report.facts["progression"] = summary
+
+
+def pull_up(track: list[tuple[int, int]]) -> int:
+    """Pixels climbed after the bottom of a dive while travelling sideways."""
+    if not track:
+        return 0
+    low_x, low_y = track[0]
+    climb = 0
+    for x, y in track:
+        if y > low_y:
+            low_x, low_y = x, y
+        elif abs(x - low_x) >= 20:
+            climb = max(climb, low_y - y)
+    return climb
+
+
 def check_attract(args: argparse.Namespace, report: Report) -> None:
     """Trigger demo mode deterministically and observe its real flight outcomes."""
     session = Session(
         args,
         shot_prefix=f"{args.shot_prefix}-attract",
         control_port_io=True,
+        # Five approaches and their level changes take several emulated minutes.
+        warp=True,
     )
     monitor = session.monitor
     assert monitor is not None
@@ -1130,8 +1237,11 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         vic = monitor.memory_paused(0xD000, 0xD02F)
         x = vic[0] + (256 if vic[0x10] & 1 else 0)
         starts.append({"x": x, "score": previous_score, "lems": lems or 0})
-        previous_y = vic[1]
+        rounds = [ground_state(session) | {"landed": None}]
+        descended = False
         attempt_exploded = False
+        track: list[tuple[int, int]] = []
+        pull_ups: list[int] = []
 
         # The bank-2 screen matrix sits inside the string heap's descent path,
         # and BASIC's own collector cannot rescue it: STREND lies below the
@@ -1175,30 +1285,42 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             )[0]
             if (
                 y <= 35
-                and previous_y > 40
+                # The lander is parked off-screen between rounds, so compare with
+                # the whole descent rather than with the previous sample.
+                and descended
                 and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE)
                 and 187 <= player_pointer <= 194
                 and ATTRACT_NEEDLE in "\n".join(screen)
             ):
                 x = vic[0] + (256 if vic[0x10] & 1 else 0)
                 if x == starts[-1]["x"]:
-                    previous_y = y
-                    time.sleep(0.005)
+                    time.sleep(0.01)
                     continue
                 current_score = score if score is not None else previous_score
                 if not attempt_exploded and current_score > previous_score:
                     successes += 1
+                rounds.append(ground_state(session) | {"landed": not attempt_exploded})
+                monitor.resume()
                 starts.append(
                     {"x": x, "score": current_score, "lems": lems or 0}
                 )
                 previous_score = current_score
                 attempt_exploded = False
-            previous_y = y
-            time.sleep(0.005)
+                descended = False
+                pull_ups.append(pull_up(track))
+                track = []
+            elif y > 40 and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE):
+                descended = True
+                track.append((vic[0] + (256 if vic[0x10] & 1 else 0), y))
+            # Under warp this samples about every 0.2 emulated seconds; a spawn
+            # or an explosion stays in view for at least one.
+            time.sleep(0.01)
 
         session.snapshot("outcome")
         monitor.inject_paused(CURSOR_RIGHT)
-        final_title = session.wait_for_screen(TITLE_NEEDLES, 20.0)
+        # The key can arrive during a level change, which reads no input until
+        # the new ground is drawn; allow for that on a busy host.
+        final_title = session.wait_for_screen(TITLE_NEEDLES, 60.0)
         raw = monitor.memory_paused(0x37, 0x38)
         title_memsizes["final_exit"] = raw[0] | raw[1] << 8
         monitor.resume()
@@ -1241,6 +1363,7 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             {"successful_landings": successes, "explosions": explosions, "starts": starts},
             "at least two score-advancing flights without an explosion",
         )
+        check_progression(rounds, report)
         report.check(
             "attract.fourth_approach_demonstrates_failure",
             len(starts) >= 5 and explosions >= 1,
@@ -1254,6 +1377,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             {"bonus_message_seen": bonus_seen, "starts": starts},
             "a centre-bonus message during the demo, proving the autopilot "
             "aims at the middle of the pad rather than its edge",
+        )
+        report.check(
+            "attract.approaches_pull_up_in_a_j_hook",
+            sum(climb >= 10 for climb in pull_ups) >= 2,
+            {"pixels_climbed": pull_ups},
+            "at least two approaches that dive, then climb 10 pixels or more "
+            "while still travelling sideways",
         )
         report.check(
             "attract.music_irq_uninstalled",
@@ -1746,6 +1876,129 @@ def check_pause(session: Session, report: Report) -> None:
     report.equal(f"pause.tile_restored_at_${session.screen_base:04X}", tile, UNPAUSED_TILE)
 
 
+def player_stick(
+    ahead: int, below: int, fall: float, drift: int, pointer: int, dropping: bool
+) -> int:
+    """Joystick bits that hold altitude over to the pad, then drop and brake late."""
+    if not dropping:
+        fall_limit = 4 if below > 110 else 0
+    else:
+        braking = (fall - 3) * (fall + 8) / 24 + 6
+        fall_limit = 3 if below <= braking else 60
+    wanted = 0 if abs(ahead) < 3 else min(8, int((8 * abs(ahead)) ** 0.5))
+    if ahead < 0:
+        wanted = -wanted
+    coast = 0 if fall > fall_limit else 16
+    if wanted > drift:
+        return 15 + coast if pointer == 188 else 7 + coast
+    if wanted < drift:
+        return 15 + coast if pointer == 194 else 11 + coast
+    if pointer in (188, 189):
+        return 11 + coast
+    return 15 + coast if pointer == 187 else 7 + coast
+
+
+def check_player_landing(args: argparse.Namespace, report: Report) -> None:
+    """Land through the joystick, as a player would, and inspect the next level.
+
+    Attract mode prints a banner that a player's game does not, so only this path
+    shows what a level change leaves behind for a player.
+    """
+    session = Session(
+        args,
+        shot_prefix=f"{args.shot_prefix}-player",
+        control_port_io=True,
+        warp=True,
+    )
+    monitor = session.monitor
+    assert monitor is not None
+    outcomes: list[str] = []
+    screen: list[str] = []
+    codes = b""
+    try:
+        session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+        monitor.set_joyport(1, 0x1F)
+        monitor.inject_paused(F7)
+        monitor.stop_on_store(0xD000)
+        session.wait_for_screen(FLIGHT_NEEDLES, 30.0)
+        while len(outcomes) < 3 and "landed" not in outcomes:
+            dropping = False
+            flying = False
+            # Every flight frame stores the lander's Y once, at line 430. The
+            # readouts at that moment still belong to the previous frame.
+            for _ in range(600):
+                monitor.stop_on_store(0xD001)
+                vic = monitor.memory_paused(0xD000, 0xD01F)
+                y = vic[1]
+                if flying and y in (12, 28):
+                    outcomes.append("landed" if y == 28 else "crashed")
+                    break
+                codes = session.screen_codes()
+                screen = decode_screen(codes)
+                speeds = [
+                    re.match(r"\s*(-?\d+)", screen[row][33:]) for row in (3, 7)
+                ]
+                if y <= 28 or not all(speeds):
+                    continue
+                flying = True
+                fall, drift = (int(match.group(1)) for match in speeds if match)
+                pointer = monitor.memory_paused(
+                    session.pointer_base, session.pointer_base
+                )[0]
+                thrusting = vic[0x15] == THRUST_ENABLE
+                if thrusting:
+                    drift += {188: 1, 189: 2, 194: -1, 193: -2}.get(pointer, 0)
+                x = vic[0] + (256 if vic[0x10] & 1 else 0)
+                pads = [
+                    (24 + 8 * match.start() + 4, 50 + 8 * row - 14)
+                    for row in range(12, 24)
+                    for match in re.finditer(
+                        bytes((PAD_SURFACE_TILE,)) * 4,
+                        codes[row * 40 : row * 40 + 40],
+                    )
+                ]
+                pad_x, pad_y = min(pads, key=lambda pad: abs(pad[0] - x))
+                dropping = dropping or (abs(pad_x - x) < 3 and abs(drift) < 2)
+                monitor.set_joyport(
+                    1,
+                    player_stick(
+                        pad_x - x, pad_y - y, fall + 0.5, drift, pointer, dropping
+                    ),
+                )
+            else:
+                outcomes.append("timed out")
+            monitor.set_joyport(1, 0x1F)
+        codes = session.screen_codes()
+        screen = decode_screen(codes)
+        session.snapshot("level")
+        report.check(
+            "player.lands_with_the_joystick",
+            "landed" in outcomes,
+            {"outcomes": outcomes, "status": screen[24].strip()},
+            "a landing within three attempts",
+        )
+        report.check(
+            "player.landing_reaches_level_two",
+            bool(re.search(r"\blv\s*2\b", screen[24])),
+            screen[24].strip(),
+            "lv 2 in the status bar",
+        )
+        leftovers = {
+            row: codes[row * 40 : row * 40 + 40].hex()
+            for row in range(8, 12)
+            if codes[row * 40 : row * 40 + 40].strip(b"\x20")
+        }
+        report.check(
+            "player.level_message_leaves_the_sky_empty",
+            not leftovers,
+            {"rows_not_blank": leftovers},
+            "rows 8-11 blank once the level message is erased; anything left "
+            "there would trigger the landing collision test in mid-air",
+        )
+    finally:
+        session.close()
+
+
 def check_controls(args: argparse.Namespace, report: Report) -> None:
     """Exercise joystick port 2 and both keyboard fallback paths."""
     session = Session(
@@ -2208,6 +2461,18 @@ def run(args: argparse.Namespace) -> int:
     report.screenshots.extend(session.screenshots)
     if session.exit_shot.is_file():
         report.screenshots.append(str(session.exit_shot))
+
+    print("phase: player", file=sys.stderr, flush=True)
+    try:
+        check_player_landing(args, report)
+    except (ConnectionError, OSError, RuntimeError, TimeoutError) as error:
+        report.check(
+            "player.phase_completed",
+            False,
+            f"{type(error).__name__}: {error}",
+            "phase runs to completion",
+        )
+        traceback.print_exc()
 
     print("phase: controls", file=sys.stderr, flush=True)
     try:

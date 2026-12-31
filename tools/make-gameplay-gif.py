@@ -220,7 +220,7 @@ def main() -> int:
     parser.add_argument(
         "--flight-seconds",
         type=float,
-        default=45.0,
+        default=56.0,
         help="max attract capture length; stops early after a scored landing",
     )
     parser.add_argument(

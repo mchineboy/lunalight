@@ -95,6 +95,20 @@ def advance_to_jiffy(monitor: ViceMonitor, target: int) -> None:
         raise RuntimeError(f"missed deterministic jiffy {target}; stopped at {current}")
 
 
+def finish_position_update(monitor: ViceMonitor) -> None:
+    """Step past line 430 if the sample instant fell inside it.
+
+    The line writes the lander's position to sprite 0 and then to sprite 1, one
+    POKE at a time, so a snapshot between them mixes two frames. The step count is
+    bounded: sprites that really disagree still reach the comparison and fail it.
+    """
+    for _ in range(80):
+        x0, y0, x1, y1 = monitor.memory_paused(0xD000, 0xD003)
+        if (x0, y0) == (x1, y1):
+            return
+        monitor.advance_instructions(50)
+
+
 def hud_value(screen: list[str], label: str) -> int | None:
     for row, line in enumerate(screen):
         column = line.find(label)
@@ -201,6 +215,7 @@ def capture_trace(args: argparse.Namespace) -> dict[str, Any]:
                 monitor.inject_paused(CURSOR_RIGHT)
                 rotation_injected = True
             advance_to_jiffy(monitor, target)
+            finish_position_update(monitor)
             samples.append(
                 capture(monitor, target, args.screen_base, args.pointer_base)
             )

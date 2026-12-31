@@ -167,7 +167,9 @@ when a displayed number gets shorter.
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
 | 770–780 | Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. An attract game-over goes back to line 20. |
+| 829–832 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, restore the flag/module sprites and announce the level. A crash skips this and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
+| 836–837 | Park the lander, fill and exhaust at Y 28. Line 235 enables them before line 430 has moved them to the new spawn, so a stale position would flash on the terrain. |
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
 
 The forced `FRE(.)` is essential. `MEMSIZ` is `$A000` throughout; without a
@@ -182,7 +184,7 @@ next round with garbage shapes.
 | Lines | What happens |
 | --- | --- |
 | 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
-| 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, rebuild terrain, and continue. |
+| 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, return to level 1, rebuild terrain, and continue. |
 | 982–986 | Centre a message on row 8, type one character at a time with SID clicks, wait 153 jiffies, then erase its full 40-column row. |
 | 990–1010 | Clear SID registers, make the short click, wait one jiffy, and release the gate. |
 
@@ -219,8 +221,9 @@ damage there would also damage the collision surface.
 | --- | --- |
 | 1100 | Clear the display, hide title sprites, refill the RNG table and reset the random index. |
 | 1101–1102 | Scatter 26 stars over columns 0–32 of rows 0–7. Those rows are above the lander at Y 120, where line 630 starts honouring collisions, so stars can never cause a crash. |
-| 1103–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 1–12. |
+| 1103–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 2–12. The noise gets more frequent with each level. |
 | 1136–1165 | Define five pad bands, choose a shifted ordering of height classes, choose each four-character-wide pad, and store both display and sprite-space geometry. Exactly one low pad becomes the refuel pad. |
+| 1144, 1167, 1191 | Drop one pad from level 3 and a second from level 5. A dropped pad has `pw(i)=0`, which every pad loop skips. |
 | 1168 | Lower the four height cells under each pad by one, so neighbouring slopes run down to the pad surface, which is the bottom pixel row of the cell above. |
 | 1170–1173 | Trim any column taller than both neighbours down to the taller one. This removes one-cell chimneys. |
 | 1175–1179 | Classify each column's crest in `sg`: 0 level, 1/2 rising right (45 degrees / steep), 3/4 falling right, 5 peak. |
@@ -250,7 +253,7 @@ because they are terrain greys.
 | --- | --- |
 | 1270–1310 | Pause loop. `F1` resumes; `F7` cold-restarts at line 20; `HOME` prints `rv$` and stops for debugging. |
 | 1320–1420 | Crash presentation. It silences the engine, assigns four explosion pointers before enabling them, packs high-X bits, animates pointers 203–212 with six-jiffy frames, then leaves the Earth pair visible. |
-| 1500–1520 | Draw the bottom status line: high score, score, and LEM count. Attract mode adds `ATTRACT` at home. |
+| 1500–1520 | Draw the bottom status line: high score, level, score, and LEM count. Attract mode adds `ATTRACT` at home. |
 
 ## Landing dust (1700–1705)
 
@@ -271,12 +274,16 @@ The game deliberately prints one sentence per crash, never a stack of messages.
 
 ## Attract target selection and autopilot (1920–1984)
 
+The demo flies in four stages, held in `ap`: 0 dive, 1 pull-up, 2 fall, 3 late burn.
+
 | Lines | What happens |
 | --- | --- |
-| 1920–1926 | Pick a pad different from the previous one. Below 400 fuel, prefer the refuel pad. Normally aim `tx=px(al)+4`, which puts the LEM centre over the pad centre; every fourth target deliberately aims 16 pixels left of the pad. |
-| 1950–1952 | Any real key, stick movement, or Shift restarts at line 20. Do not add a `PEEK(197)` guard around a `GET` here: `PEEK(197)` reads 64 when no key is down, so the test is always true and the extra `GET` would clear the `z$` line 160 just read. |
-| 1953–1967 | Measure horizontal/vertical error; remain high while crossing, then choose a late-burn vertical target and desired horizontal correction. |
-| 1968–1975 | Turn the desired correction into the same synthetic joystick bits (`jv`) used by human input, then fall through to normal rotation/thrust handling at line 170. |
+| 1920–1926 | Pick a pad different from the previous one. Skip pads that do not exist at this level (`pw=0`). Below 600 fuel, prefer the refuel pad. Normally aim `tx=px(al)+4`, which puts the LEM centre over the pad centre; every fourth target deliberately aims 16 pixels left of the pad. |
+| 1930–1940 | Dive (`ap=0`). Aim at a point `wo` = 80 pixels beside the pad, at a horizontal speed timed to reach it as the fall reaches Y 98. |
+| 1950–1951 | Any real key, stick movement, or Shift restarts at line 20. Do not add a `PEEK(197)` guard around a `GET` here: `PEEK(197)` reads 64 when no key is down, so the test is always true and the extra `GET` would clear the `z$` line 160 just read. |
+| 1952–1960 | Measure the error, pick the side to approach from, and advance `ap`: at Y 98 start the pull-up, over the pad start the fall, at braking distance start the burn. |
+| 1961–1964 | Vertical and horizontal targets for the last three stages. The pull-up climbs at speed 9 while drifting across at 6 or less, which draws the J. |
+| 1966–1976 | Turn the desired correction into the same synthetic joystick bits (`jv`) used by human input, then fall through to normal rotation/thrust handling at line 170. |
 | 1980–1984 | Keyboard fallback: cursor right/down set the same rotate bits while preserving the stick's fire bit. |
 
 The autopilot does not have a special physics path. It simply manufactures the

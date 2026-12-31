@@ -34,6 +34,7 @@ altered.
 | Canonical build with animated RAM-charset title tableau, attached exhaust and the title/attract regression fixes | 12,836-byte PRG | `$0801-$3A22` | `$41FF` | 2,013 bytes |
 | Canonical build with lunar-surface glyphs, starfield and shaded terrain | 13,142-byte PRG | `$0801-$3B54` | `$41FF` | 1,707 bytes |
 | Same code with music and RNG moved to `$7600-$7FFF` | 13,142-byte PRG | `$0801-$3B54` | `$75FF` | 15,019 bytes |
+| Level progression and J-hook demo | 13,474-byte PRG | `$0801-$3CA0` | `$75FF` | 14,687 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -56,7 +57,7 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **15,019 bytes** before music.
+  retains **14,687 bytes** before music.
 - The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
@@ -616,6 +617,54 @@ and 120 on the capacity build. The MOSpeed build boots and flies its demo.
 
 Sections above that describe earlier builds quote the addresses of their time.
 
+## Level progression and the J-hook demo
+
+A landing now raises `lv` and redraws the ground; a crash keeps both. Faults found
+while adding it:
+
+- **Ghost lander.** Lines 235 and 720 enable the lander sprites before line 430 has
+  moved them, so the previous round's position flashed on the new ground. After a
+  crash the outline was parked but its black fill was not, which left a
+  lander-shaped hole in the terrain during the messages. Lines 837 and 1410 park
+  outline, fill and exhaust.
+- **A green bar after each level change, for players only.** The status bar leaves
+  reverse printing on, so the level message was erased with 40 solid blocks in row 8.
+  They also set off the landing collision test, which can crash the lander in
+  mid-air. Attract mode prints its banner next, and that switches reverse off, so
+  every demo-based check missed it; it was found by playing on real hardware. Line
+  982 now starts with `{rvof}`. `check_player_landing` lands through the joystick and
+  requires rows 8-11 to be blank afterwards; it fails on the build before the fix.
+- **The verifier ran the demo at real speed.** `check_attract` had no `-warp` and
+  only just fitted its 300 s limit. It now warps, and recognises a new round by the
+  completed descent rather than by comparing two adjacent samples.
+- **The Blitz driver could stop early.** It took 15 s without a screen change as
+  completion, but on a busy host the gap between the compiler's passes is longer.
+  It now waits for the `ERRORS:` report. The bank-0 package compiled through the
+  changed driver is byte-identical.
+
+The J-hook descends from the August 2026 "swoop across high" autopilot (`d919b4e`),
+which was replaced the same day by the ballistic dive. That version hooked only when
+the entry happened to be fast enough, and then dropped slowly. The new one plans the
+hook on every approach and keeps the single late burn. Flown through a Python model
+of lines 160-460, with the autopilot lines read from the source:
+
+| Autopilot | Landed | Fuel per flight | Frames per flight |
+| --- | --- | --- | --- |
+| August swoop (300 approaches) | 100% | 236 | 352 |
+| Ballistic dive (300) | 99% | 123 | 125 |
+| J-hook (400) | 100% | 187 | 234 |
+
+The model has pads but no terrain. The higher fuel use is why the demo now diverts
+to the refuel pad below 600 rather than 400.
+
+Result: motion oracle 6 of 6 on both artifacts, 126 checks on the canonical build
+and 129 on the capacity build. The canonical package was also run on a Commodore 64
+Ultimate (firmware 1.2.1): title, attract mode, a J-hook landing and the change to
+level 2 were confirmed by reading the machine's memory.
+
+A level change costs about 12 emulated seconds: 9 to generate and draw the ground,
+3 for the message. Keys are not read during it.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -775,9 +824,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$3B54` | 13,140 loaded code bytes (13,142-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$3B55-$4154` | 1,536 |
-| `0xAA` filler through the ceiling | `$4155-$75FF` | 13,483 |
+| Canonical code | `$0801-$3CA0` | 13,472 loaded code bytes (13,474-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$3CA1-$42A0` | 1,536 |
+| `0xAA` filler through the ceiling | `$42A1-$75FF` | 13,151 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -791,7 +840,7 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 13,483 bytes of contiguous filler plus the reserve above the
+still demonstrates 13,151 bytes of contiguous filler plus the reserve above the
 code, well clear of the music player at `$7600`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is

@@ -4,7 +4,7 @@
   30 sys30720:sys30208:gosub1020:sys30211:gosub990
   40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=31744:rz=1
   50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:tb=36672
-  60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:gosub1100:ifamthengosub1920
+  60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
   90 po=28:pp=ep:hm=hp
@@ -103,14 +103,20 @@
   790 ifnf=1thena$="{rvof}{orng}game over":ep=250:hp=-20:ifpt>hsthenifam=.thenhs=pt:gosub1500
   792 ifnfthenifamthennf=.:gosub982:goto20
   795 ifnfgoto982
+  829 rem a landing earns the next level and new ground; a crash retries this one
+  830 iflz=.then835
+  831 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500
+  832 a$="{lgrn}level"+str$(lv):gosub982
   835 ifamthengosub1920
+  836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
+  837 pokev+1,28:pokev+3,28:pokev+13,28
   839 rem screen sits at $8400 inside the string heap's descent; collect here
   840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys30732:gosub1197:pokev+21,peek(v+21)and188:goto90
   900 rv=peek(rb+ri):ri=ri+1:return
   960 getz$
-  970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:gosub986:gosub1100:goto840
+  970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
   980 goto960
-  982 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
+  982 print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
   984 poke679,153:sys30732:ifnfgoto960
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
@@ -157,28 +163,32 @@
   1125 hh=hh+ds:ifhh<1thenhh=1
   1130 ifhh>12thenhh=12
   1132 h(c)=hh:sg=sg-1:next
-  1133 forc=1to38:gosub900:ifrv<52thenh(c)=h(c)+(rvand2)-1
-  1134 ifh(c)<1thenh(c)=1
+  1133 forc=0to39:gosub900:ifrv<36+lv*16thenh(c)=h(c)+(rvand2)-1
+  1134 ifh(c)<2thenh(c)=2
   1135 ifh(c)>12thenh(c)=12
   1136 next:px(1)=1:px(2)=9:px(3)=17:px(4)=25:px(5)=33
   1137 gosub900:ro=int(rv*5/256):fz=.
   1140 fori=1to5:gosub900:cs=px(i)+int(rv*3/256)
   1142 pw(i)=4:ce=cs+pw(i)-1:rf(i)=.
   1143 zz=i+ro:ifzz>5thenzz=zz-5
+  1144 if(zz=4andlv>2)or(zz=5andlv>4)thenpw(i)=.:goto1166
   1145 ifzz=1orzz=3thengosub900:hh=9+int(rv*4/256):goto1151
   1147 ifzz=2orzz=5thengosub900:hh=3+(rvand1):goto1151
   1150 gosub900:hh=5+int(rv*4/256)
   1151 pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
-  1153 ph(i)=hh:forc=cstoce:h(c)=hh:next
+  1153 pb(i)=pb(i)+50*lv-50:ph(i)=hh:forc=cstoce:h(c)=hh:next
   1155 ford=1to2:ifcs-d>=.thenifhh>8thenh(cs-d)=hh-d
   1157 ifce+d<40thenifhh>8thenh(ce+d)=hh-d
   1160 ifcs-d>=.thenifhh<4thenh(cs-d)=hh+d*2
   1162 ifce+d<40thenifhh<4thenh(ce+d)=hh+d*2
   1163 ifcs-d>=.thenifhh>=4andhh<=8thenh(cs-d)=hh+int(d/2)
   1164 ifce+d<40thenifhh>=4andhh<=8thenh(ce+d)=hh+int(d/2)
-  1165 nextd:py(i)=242-hh*8:px(i)=24+cs*8:nexti
-  1168 fori=1to5:forc=0to3:h((px(i)-24)/8+c)=ph(i)-1:nextc:nexti
+  1165 nextd:py(i)=242-hh*8:px(i)=24+cs*8
+  1166 nexti
+  1167 fori=1to5:ifpw(i)=.then1169
+  1168 forc=0to3:h((px(i)-24)/8+c)=ph(i)-1:nextc
+  1169 nexti
   1170 forc=1to38:ht=h(c-1):ifh(c+1)>htthenht=h(c+1)
   1172 ifh(c)>htthenh(c)=ht
   1173 next
@@ -188,14 +198,16 @@
   1178 ifhr<htthenifsg>.thensg=5
   1179 ifhr<htthenifsg=.thensg=3-(hr<ht-1)
   1180 forln=13-htto12:d=ln-13+ht:ifd>7thend=7
-  1181 gosub900:sc=peek(tb+d*4+(rvand3)):tc=peek(tb+32+d):ifd>.thenifrv<10thensc=251
+  1181 gosub900:sc=peek(tb+d*4+(rvand3)):tc=peek(tb+32+d):ifd>.thenifd<4thenifrv<16thensc=251
   1182 ifd=.thenifsg>.thensc=peek(tb+40+sg):tc=peek(tb+48+sg)
   1183 ifd=1thenifsg=2orsg=4thensc=peek(tb+40+sg)+1:tc=peek(tb+48+sg)
   1184 pk=sn+ln*40+c:pokepk,sc:pokepk+bc,tc
   1190 nextln:nextc
-  1192 fori=1to5:cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
-  1195 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:pokepk+c+40,230:pokepk+c+40+bc,12:nextc
-  1196 pokepk+cs+bc,7:pokepk+ce+bc,7:pokepk+cs+40,229:pokepk+ce+40,231:nexti
+  1191 fori=1to5:ifpw(i)=.then1196
+  1192 cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
+  1194 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:pokepk+c+40,230:pokepk+c+40+bc,12:nextc
+  1195 pokepk+cs+bc,7:pokepk+ce+bc,7:pokepk+cs+40,229:pokepk+ce+40,231
+  1196 nexti
   1197 fx=px(rz)-3:fm=.:iffx>255thenfm=48:fx=fx-256
   1198 fh=67+fm:fy=py(rz)-5:gosub1210
   1200 poke56295,14:poke34791,160:print"{home}":return
@@ -221,10 +233,10 @@
   1380 pokev+28,240:pokev+37,11:pokev+38,2:pokev+39,0:pokev+40,0
   1390 forex=203to212:pokepn+4,ex:pokepn+5,ex+10:pokepn+6,ex+20:pokepn+7,ex+30
   1400 pokes+24,212-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
-  1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+21,12
+  1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+3,12:pokev+21,12
   1420 goto710
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";
-  1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(17);"score";pt;:printtab(32);nm;"lems";
+  1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(11);"lv";lv;tab(17);"score";pt;:printtab(32);nm;"lems";
   1515 ifamthenprint"{home}{rvon}{lblu} attract "
   1520 return
   1700 pokepn+6,251:pokev+12,pp:pokev+13,po:pokev+45,15
@@ -243,35 +255,42 @@
   1918 xz=.:a$="{yel}"+q$:gosub982:return
   1920 rem random demo pad; every fourth approach deliberately misses to the left
   1922 gosub900:al=1+int(rv*5/256)
-  1923 ifal=akthenal=al+1:ifal>5thenal=1
-  1924 ak=al:iffe<400thenifrf(rz)thenal=rz
+  1923 ifal=akorpw(al)=.thenal=al+1+5*(al>4):goto1923
+  1924 ak=al:iffe<600thenifrf(rz)thenal=rz
   1925 tx=px(al)+4:af=(af+1)and3:ifaf=.thentx=px(al)-16
-  1926 ap=.:return
-  1950 rem float autopilot: cross high, release into a dive, then one late burn
-  1952 ifz$<>""or(jvand31)<>31orpeek(653)then20
-  1953 ae=tx-pp:ife2thenae=ae-256
-  1954 aa=abs(ae):ag=py(al)-po:ifag<1thenag=1
-  1955 ifap=.thenifaa<=90thenifag<=(m2-3)*(m2+8)/24+4thenap=1
-  1956 av=60:ifapthenav=3
-  1957 ifap=.thenifaa>90thenifpo>60thenav=.
-  1958 ah=int(sqr(8*aa))
-  1959 ifaa>90then1963
-  1960 ab=int(aa*m2/(5*ag)):ifm2<1thenab=16
-  1961 ifab<5thenab=5
-  1962 ifab<ahthenah=ab
-  1963 ifah>16thenah=16
-  1964 ifaa<6thenah=.
-  1965 ifae<.thenah=-ah
-  1966 ifm2<-2thenah=hm
-  1967 jt=16:ifm2>avthenjt=.
-  1968 jv=15+jt:dh=ah-hm
-  1969 ifdh>.thenifp<>188thenjv=7+jt:goto170
-  1970 ifdh>.thenjv=15:goto170
-  1971 ifdh<.thenifp<>194thenjv=11+jt:goto170
-  1972 ifdh<.thenjv=15:goto170
-  1973 ifp=188orp=189thenjv=11+jt:goto170
-  1974 ifp<>187thenjv=7+jt
-  1975 goto170
+  1926 ap=.:wo=.:return
+  1930 rem dive leg: run for a point 80 pixels beside the pad, timed to the fall
+  1932 av=14:ifpo>=98thenav=2
+  1934 jn=ae+wo:aa=abs(jn):ah=int(sqr(8*aa)):ifaa<3thenah=.
+  1936 ifjn*ae>.thenah=16:ifpo<97thenah=int(aa*m2/(5*(98-po))):ifah<6thenah=6
+  1938 ifjn*ae<=.thenifaa<28thenjn=ae:ah=1
+  1940 goto1966
+  1950 rem float autopilot: dive beside the pad, j-hook up over it, one late burn
+  1951 ifz$<>""or(jvand31)<>31orpeek(653)then20
+  1952 ae=tx-pp:ife2thenae=ae-256
+  1953 ifwo<>.then1956
+  1954 wo=80:ifae>=.thenwo=-80
+  1955 iftx+wo<31ortx+wo>309thenwo=-wo
+  1956 aa=abs(ae):ag=py(al)-po:ifag<1thenag=1
+  1957 ifap=.thenifpo>=98thenifaa<84thenap=1
+  1958 ifap=1thenifaa<3thenifabs(hm)<2thenap=2
+  1959 ifap=2thenifag<=(m2-3)*(m2+8)/24+4thenap=3
+  1960 ifap=.then1930
+  1961 jn=ae:av=60:ah=int(sqr(8*aa)):ifaa<3thenah=.
+  1962 ifap=1thenav=-9:ifpo<=50thenav=.
+  1963 ifap=1thenifah>6thenah=6
+  1964 ifap=3thenav=3
+  1966 ifah>16thenah=16
+  1967 ifjn<.thenah=-ah
+  1968 jt=16:ifm2>avthenjt=.
+  1969 jv=15+jt:dh=ah-hm
+  1970 ifdh>.thenifp<>188thenjv=7+jt:goto170
+  1971 ifdh>.thenjv=15:goto170
+  1972 ifdh<.thenifp<>194thenjv=11+jt:goto170
+  1973 ifdh<.thenjv=15:goto170
+  1974 ifp=188orp=189thenjv=11+jt:goto170
+  1975 ifp<>187thenjv=7+jt
+  1976 goto170
   1980 ifz$="{rght}"thenjv=(jvand16)+7
   1982 ifz$="{down}"thenjv=(jvand16)+11
   1984 return

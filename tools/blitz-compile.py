@@ -126,7 +126,10 @@ def run(args: argparse.Namespace) -> int:
         print(filename_screen)
         monitor.inject(b"L\r")
 
-        next_screen = stable_screen(monitor, 300.0)
+        # Wait for the compiler's own report. Between its passes the screen can
+        # sit still for longer than any fixed limit when the host is busy.
+        wait_for_screen(monitor, ("errors:",), 300.0)
+        next_screen = stable_screen(monitor, 60.0, stable_for=3.0)
         print("BLITZ result:")
         print(next_screen)
         if "errors: 0" not in next_screen.lower() or "ready." not in next_screen.lower():
