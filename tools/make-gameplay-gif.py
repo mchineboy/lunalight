@@ -146,11 +146,12 @@ def wait_for_screen(
 
 
 def trigger_attract(monitor: ViceMonitor, screen_base: int) -> str:
-    """Force the title's 20-second idle deadline, then wait for attract flight."""
+    """Force the title's idle deadline, one pass of its song; wait for attract flight."""
     monitor.advance_instructions(10000)
     raw = monitor.memory_paused(0x00A0, 0x00A2)
     current = jiffy_value(raw)
-    target = (current + 1201) % 5184000
+    length = monitor.memory_paused(0x6906, 0x6907)  # published by src/music.s
+    target = (current + (length[0] | length[1] << 8) + 1) % 5184000
     monitor.set_memory(
         0x00A0,
         bytes(((target >> 16) & 0xFF, (target >> 8) & 0xFF, target & 0xFF)),

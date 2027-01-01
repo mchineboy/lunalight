@@ -176,9 +176,9 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
 
 The forced `FRE(.)` is essential. `MEMSIZ` is `$A000` throughout; without a
-collection, BASIC's descending string heap eventually reaches the title
-character page at `$8800-$8FFF` and then the screen matrix and sprite pointers
-at `$8400-$87FF`. Re-running 1197 immediately after the collection restores the
+collection, BASIC's descending string heap eventually reaches the title song at
+`$9000-$9354`, then the character page at `$8800-$8FFF`, and then the screen matrix
+and sprite pointers at `$8400-$87FF`. Re-running 1197 immediately after the collection restores the
 eight sprite pointers, so a collection that ever did reach them cannot leave the
 next round with garbage shapes.
 
@@ -213,7 +213,7 @@ That page lies in the string heap's descent path, but **do not** lower `MEMSIZ`
 to `$8800` to protect it: `MEMSIZ` is the top of string space, so the heap's
 first byte would be `$87FF` and the collection forced by line 840 would rewrite
 the sprite pointers at `$87F8-$87FF`. `MEMSIZ` stays at `$A000` and that same
-per-round collection is what keeps the heap clear of `$8FFF`. Line 40 asserts
+per-round collection is what keeps the heap clear of the title song, which starts at `$9000`. Line 40 asserts
 `MEMSIZ=$A000` and `$D018=$12`; flight draws the ground from the same page, so
 damage there would also damage the collision surface.
 
@@ -306,7 +306,7 @@ addresses to call their fixed entry points.
 | [`src/dirge.s`](../src/dirge.s) | `$6200-$64D0` | 25088 start; 25091 stop | Game-over music, 18.5 seconds. 25094 is 1 while it plays. |
 | [`src/dials.s`](../src/dials.s) | `$6500-$686E` | 25856 draw; 25859 update | Dashboard. In: fall speed + 128 at 25862, drift + 128 at 25863, fuel at 25864/25865. |
 | [`src/fuel.s`](../src/fuel.s) | `$6870-$68F7` | called by the dials and the scene | Extra fuel of the later levels: difficulty * (20 + speed) / 1024 for each pass with the engine on. In: difficulty at 26736. Out: fuel used at 26737. |
-| [`src/music.s`](../src/music.s) | `$6900-$6CFC` | 26880 install; 26883 uninstall | Three-voice IRQ title theme. `$6906/$6907` publishes its length in jiffies. |
+| [`src/music.s`](../src/music.s) | `$6900-$6C37` | 26880 install; 26883 uninstall | Three-voice IRQ title theme, arranged from the 1985 music. Its song data is at `$9000-$9354`. `$6906/$6907` publishes its length in jiffies. |
 | [`src/sound.s`](../src/sound.s) | `$6D00-$70FB` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle; 27918 explosion | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
 | [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
 | [`src/cavern.s`](../src/cavern.s) | `$7A20-$7BE3`, `$7580-$75E7` | 31264 add the cavern | Rock roof over the refuelling pad from level 6. Out: the row of the roof at 30082, 0 for none. Also the low-fuel alarm, which the sound module calls. |

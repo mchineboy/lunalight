@@ -8,7 +8,7 @@
 ; One pass, 18.5 seconds at 60 beats a minute, on the KERNAL's 60 Hz interrupt. Stop
 ; src/sound.s first: only one player may be hooked at a time.
 ;
-; The melody is the opening of the title theme (C up to G, then the sigh A flat to G)
+; The melody is the opening of an earlier title theme (C up to G, then the sigh A flat to G)
 ; set to the long, long-short rhythm of a funeral march.
 ;
 ; Voice 1  sawtooth bass that falls onto its pitch: a muffled drum on every beat.
