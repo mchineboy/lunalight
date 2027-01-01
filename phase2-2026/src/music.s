@@ -5,7 +5,7 @@
 ;
 ; The tune belongs to the title screen only. Flight has src/sound.s instead.
 ;
-; This is the game's original music, historical/lunalight-1985.sid by Steven Hardison,
+; This is the game's original music, phase1-original/lunalight-1985.sid by Steven Hardison,
 ; with its melody and second melody note for note. New: the bass and drums, the chords,
 ; the echo, and the way it builds. 20 patterns of 16 steps, 53 seconds, then it loops.
 ;

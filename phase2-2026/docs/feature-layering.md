@@ -986,7 +986,7 @@ links `src/rng.s` alone and is byte-identical. MOSpeed ran out of room and now c
 
 ## The 1985 music as the title theme
 
-The owner asked for a richer, deeper version of the game's original music, `historical/lunalight-1985.sid`,
+The owner asked for a richer, deeper version of the game's original music, `phase1-original/lunalight-1985.sid`,
 in place of the theme described under "New title theme". They heard it as recordings first and chose the
 second version. The first sounded muddy to them.
 

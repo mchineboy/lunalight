@@ -32,5 +32,11 @@ jobs:
           tar -xzf /tmp/vice.tar.gz -C /tmp/vice-source --strip-components=1
           cp -R /tmp/vice-source/data/. "$HOME/.local/share/vice/"
 
-      - name: Verify canonical build
-        run: xvfb-run --auto-servernum make verify-blitz-gameplay
+      - name: Check that Phases 1 and 2 are unchanged
+        run: |
+          make verify-locks
+          xvfb-run --auto-servernum make phase2-blitz
+          cmp phase2-2026/build/lunalight-blitz-full.prg phase2-2026/release/lunalight-blitz-full.prg
+
+      - name: Verify Phase 3
+        run: xvfb-run --auto-servernum make verify
