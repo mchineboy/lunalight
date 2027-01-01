@@ -540,8 +540,9 @@ animate:
     adc height
     sta $d001
     sta $d003
+    adc #7                     ; the blue behind the flag
     sta $d00d
-    adc #21
+    adc #14
     sta $d005
     sta $d007
     adc #13
@@ -731,7 +732,7 @@ shapes:
     .byte first_shape, first_shape+1, first_shape+2, first_shape+3
     .byte first_shape+4, first_shape+7, first_shape+9, first_shape+10
 sprite_colours:
-    .byte 15, 15, 8, 8, 7, 1, 0, 15
+    .byte 15, 15, 8, 8, 7, 1, 6, 15
 flames:
     .byte first_shape+4, first_shape+5, first_shape+6, first_shape+5
     .byte first_shape+4, first_shape+6, first_shape+5, first_shape+6
