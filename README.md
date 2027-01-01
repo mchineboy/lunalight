@@ -38,7 +38,7 @@ Section map of the canonical BASIC source:
 | [`src/cavern.s`](src/cavern.s) | Cavern over the refuelling pad from level 6, at `$7A20-$7BE3`, and the low-fuel alarm, at `$7580-$75E7`; canonical package only |
 | [`src/dials.s`](src/dials.s) | Dashboard: fall-speed, fuel and drift dials with their numbers, at `$6500-$686E`; canonical package only |
 | [`src/fuel.s`](src/fuel.s) | Extra fuel burn of the later levels, at `$6870-$68F7`; canonical package only |
-| [`src/music.s`](src/music.s) | Three-voice IRQ title theme: player at `$6900-$6C37`, song at `$9000-$9354`; canonical package only |
+| [`src/music.s`](src/music.s) | Three-voice IRQ title theme: player at `$6900-$6C3C`, song at `$9000-$9354`; canonical package only |
 | [`src/title.s`](src/title.s) | Title screen: unpacker, fade, split screen and animation at `$8000-$83FF`, picture data at `$C080-$CFDA`; canonical package only |
 | [`src/dirge.s`](src/dirge.s) | Game-over funeral march at `$6200-$64D0`; canonical package only |
 | [`src/boom.s`](src/boom.s) | Crash explosion: picture and flying pieces, at `$5F00-$61BA`; canonical package only |
@@ -250,7 +250,7 @@ CPU-side load image, single `,8,1` load:
 | `$5F00`–`$61BA` | Crash explosion player |
 | `$6200`–`$64D0` | Game-over music |
 | `$6500`–`$68F7` | Dashboard dials, then the fuel burn of the later levels from `$6870` |
-| `$6900`–`$6C37` | Title music player (loop length published at `$6906/$6907`); 200 bytes free before the sound module |
+| `$6900`–`$6C3C` | Title music player (loop length published at `$6906/$6907`); 195 bytes free before the sound module |
 | `$6D00`–`$70FB` | In-flight jingles, explosion sound and ambience |
 | `$7100`–`$75E7` | Terrain generator and painter, then the low-fuel alarm from `$7580` |
 | `$7600`–`$770F` | Scratch for the title screen: the logo's plain colours and the fade tables |

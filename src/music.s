@@ -398,6 +398,8 @@ second_done:
     and #$fe
     sta bass_wave
     sta v1+control
+    lda #bass_frames           ; and keep the code above from opening it again
+    sta bass_age
     lda #0
     sta v1+attack
     sta v1+sustain
