@@ -218,7 +218,7 @@ def main() -> int:
     parser.add_argument("--magick", default="magick")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--fps", type=float, default=6.0)
-    parser.add_argument("--title-seconds", type=float, default=2.0)
+    parser.add_argument("--title-seconds", type=float, default=5.0)
     parser.add_argument(
         "--flight-seconds",
         type=float,

@@ -10,6 +10,7 @@ the offending register or address instead of only the expectation.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import socket
@@ -75,18 +76,41 @@ LEVEL_UP_NOTES = 5
 CRASH_NOTES = 10
 TERRAIN_START = 0x7100
 DIALS_START = 0x6500
+# src/dirge.s, the game-over music. Its third byte group is the "still playing" flag.
+DIRGE_START = 0x6200
+DIRGE_PLAYING = DIRGE_START + 6
+# The high score outlives CLR here: low, middle, high byte.
+SAVED_HIGH_SCORE = 0x7710
 MUSIC_START = 0x6900
 MUSIC_END = 0x6D00
 RNG_START = 0x7800
+# src/title.s owns the title's interrupt and hands the music its turns. Behind its
+# three entry points it keeps the vector it replaced and its packed streams.
+TITLE_START = 0x8000
+TITLE_OLD_VECTOR = TITLE_START + 9
+TITLE_STREAMS = TITLE_START + 11
+TITLE_PICTURE = 0xE000
+TITLE_POINTERS = 0xFFF8
+# Sprites in the picture's VIC bank: lander, flame (three shapes), corner glint,
+# black backing for the cabin windows, command module.
+TITLE_SHAPE = 0xE4
+TITLE_ENABLE = (0xDF, 0xFF)     # the glint, sprite 5, comes and goes
 RNG_TABLE = 0x7C00
 # Module addresses are bare decimals in BASIC, so a module that moved without its
 # callers would jump into empty RAM, and a stale table base would quietly feed
 # the terrain generator constant bytes instead of random ones.
 MODULE_CALLS = {
-    20: f"sys{SOUND_START + 3}:clr",
-    30: f"sys{RNG_START}:sys{MUSIC_START}:gosub1020:sys{MUSIC_START + 3}"
+    20: f"sys{SOUND_START + 3}:sys{DIRGE_START + 3}:clr",
+    50: f"hs=peek({SAVED_HIGH_SCORE})",
+    960: f"sys{SOUND_START + 3}:sys{DIRGE_START}",
+    965: f"peek({DIRGE_PLAYING})",
+    967: f"sys{DIRGE_START + 3}",
+    970: f"sys{SOUND_START}",
+    30: f"sys{RNG_START}:sys{TITLE_START}:sys{MUSIC_START}"
+    f":gosub1020:sys{TITLE_START + 6}:sys{MUSIC_START + 3}"
     f":sys{SOUND_START}:gosub990",
     40: f"rb={RNG_TABLE}:",
+    1020: f"sys{TITLE_START + 3}",
     1072: f"sl=peek({MUSIC_START + 6})+peek({MUSIC_START + 7})*256",
     600: f"poke{DIALS_START + 6},fv+128:poke{DIALS_START + 7},hm+128:fv=int(fe/256)"
     f":poke{DIALS_START + 9},fv:poke{DIALS_START + 8},fe-fv*256:sys{DIALS_START + 3}",
@@ -99,6 +123,8 @@ MODULE_CALLS = {
 }
 MODULE_ENTRIES = {
     SOUND_START, SOUND_START + 3, SOUND_START + 6, SOUND_START + 9,
+    TITLE_START, TITLE_START + 3, TITLE_START + 6,
+    DIRGE_START, DIRGE_START + 3,
     TERRAIN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
 }
 TITLE_D018 = 0x12
@@ -111,7 +137,6 @@ CHARSET_END = 0x8FFF
 # line 840 rewrote them the first time a round ended. The heap is kept clear of
 # $8800 by that collection instead, not by a MEMSIZ guard.
 FLIGHT_MEMSIZ = 0xA000
-TITLE_SPRITE_POINTERS = [187, 246, 253, 254, 243, 245, 195, 244]
 # The lander graphic fills its 24-pixel sprite, so its centre sits half a sprite
 # right of the $D000 value the landing verdict reads.
 SPRITE_CENTRE_OFFSET = 12
@@ -302,6 +327,19 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         "flag_block_bank2_address": f"${flag_block_bank2:04X}",
     }
 
+    if args.title_prg is not None:
+        embedded = {}
+        for path in (args.title_prg, args.title_art_prg):
+            address, body = load_prg(path)
+            start = address - full_addr
+            embedded[hexrange(address, len(body))] = full[start : start + len(body)] == body
+        report.check(
+            "static.title_module_embedded",
+            load_prg(args.title_prg)[0] == TITLE_START and all(embedded.values()),
+            embedded,
+            f"title code at ${TITLE_START:04X} and its picture, both byte for byte",
+        )
+
     if args.title_charset is not None:
         charset_addr, charset = load_prg(args.title_charset)
         charset_offset = charset_addr - full_addr
@@ -469,6 +507,8 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             f"covers {layout['rng']}",
         )
     if args.music_prg is not None:
+        dirge_addr, dirge = load_prg(args.dirge_prg)
+        layout["dirge"] = hexrange(dirge_addr, len(dirge))
         dials_addr, dials = load_prg(args.dials_prg)
         layout["dials"] = hexrange(dials_addr, len(dials))
         music_addr, music = load_prg(args.music_prg)
@@ -477,13 +517,13 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         layout["terrain"] = hexrange(terrain_addr, len(terrain))
         sound_addr, sound = load_prg(args.sound_prg)
         layout["sound"] = hexrange(sound_addr, len(sound))
-        layout["code_growth_ceiling"] = f"${dials_addr - 1:04X}"
-        layout["code_headroom_bytes"] = dials_addr - 1 - code_end
+        layout["code_growth_ceiling"] = f"${dirge_addr - 1:04X}"
+        layout["code_headroom_bytes"] = dirge_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            dials_addr - 1 > original_addr,
-            f"ceiling ${dials_addr - 1:04X} (dials start - 1), old sprite start "
+            dirge_addr - 1 > original_addr,
+            f"ceiling ${dirge_addr - 1:04X} (dirge start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -491,13 +531,14 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < dials_addr == DIALS_START
+                code_end < dirge_addr == DIRGE_START
+                and dirge_addr + len(dirge) - 1 < dials_addr == DIALS_START
                 and dials_addr + len(dials) - 1 < music_addr == MUSIC_START
                 and music_addr + len(music) - 1 < sound_addr == SOUND_START
                 and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
                 and terrain_addr + len(terrain) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
+                f"code end ${code_end:04X} < dirge ${dirge_addr:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
                 "code, dials $6500, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
             )
@@ -1051,7 +1092,87 @@ def music_irq_installed(session: Session) -> tuple[bool, str]:
     assert session.monitor is not None
     raw = session.monitor.memory_paused(0x0314, 0x0315)
     vector = raw[0] | raw[1] << 8
+    if TITLE_START <= vector < TITLE_START + 0x400:
+        raw = session.monitor.memory_paused(TITLE_OLD_VECTOR, TITLE_OLD_VECTOR + 1)
+        vector = raw[0] | raw[1] << 8
     return MUSIC_START <= vector < MUSIC_END, f"${vector:04X}"
+
+
+def pause_in_lines(session: Session, first: int, last: int) -> bytes:
+    """Stop the machine while the beam is in these raster lines; return $D000-$D02E."""
+    monitor = session.monitor
+    assert monitor is not None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        vic = monitor.memory_paused(0xD000, 0xD02E)
+        if not vic[0x11] & 0x80 and first <= vic[0x12] <= last:
+            return vic
+        # VICE answers between frames, so step on by a few raster lines at a time.
+        monitor.advance_instructions(150)
+    raise TimeoutError(f"never stopped in raster lines {first}-{last}")
+
+
+def check_title_picture(session: Session, report: Report) -> None:
+    """The painted half of the title: registers, memory, sprites and the split."""
+    monitor = session.monitor
+    assert monitor is not None
+    vic = pause_in_lines(session, 60, 190)
+    bank = monitor.memory_paused(0xDD00, 0xDD00)[0] & 3
+    pointers = list(monitor.memory_paused(TITLE_POINTERS, TITLE_POINTERS + 7, session.ram))
+    report.equal(
+        "title.picture_registers",
+        {"bank": bank, "d011": vic[0x11], "d016": vic[0x16] & 0x1F, "d018": vic[0x18] & 0xFE},
+        {"bank": 0, "d011": 0x3B, "d016": 0x18, "d018": 0xF8},
+    )
+    report.check(
+        "title.picture_sprites",
+        vic[0x15] in TITLE_ENABLE
+        and pointers[:4] == list(range(TITLE_SHAPE, TITLE_SHAPE + 4))
+        and TITLE_SHAPE + 4 <= pointers[4] <= TITLE_SHAPE + 6
+        and TITLE_SHAPE + 7 <= pointers[5] <= TITLE_SHAPE + 8
+        and pointers[6:] == [TITLE_SHAPE + 9, TITLE_SHAPE + 10],
+        {"pointers": pointers, "enabled": f"${vic[0x15]:02X}"},
+        "lander, flame, glint, window backing and command module shapes",
+    )
+    art_addr, art = load_prg(session.args.title_art_prg)
+    _, code = load_prg(session.args.title_prg)
+    offset = TITLE_STREAMS - TITLE_START
+    stream = (code[offset] | code[offset + 1] << 8) - art_addr
+    expected = load_title_tool().uncrunch(art[stream:])
+    resident = monitor.memory_paused(
+        TITLE_PICTURE, TITLE_PICTURE + len(expected) - 1, session.ram
+    )
+    monitor.resume()
+    report.check(
+        "title.picture_unpacked_intact",
+        resident == expected,
+        f"{sum(a != b for a, b in zip(resident, expected))} of {len(expected)} bytes differ",
+        "bitmap and sprite shapes as tools/make-title-picture.py packed them",
+    )
+    # Character row 19 is black in both modes. Anything in it means the change from
+    # picture to text showed.
+    frames, torn = 120, 0
+    for _ in range(frames):
+        width, _, pixels, geometry = monitor.display()
+        monitor.resume()
+        top = (geometry["y_offset"] + 151) * width
+        torn += len(set(pixels[top : top + 8 * width])) != 1
+        time.sleep(0.01)
+    report.check(
+        "title.split_never_shows",
+        torn == 0,
+        f"{torn} of {frames} frames",
+        "row 19 black in every sampled frame",
+    )
+
+
+def load_title_tool() -> Any:
+    path = Path(__file__).with_name("make-title-picture.py")
+    spec = importlib.util.spec_from_file_location("make_title_picture", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def check_title(session: Session, report: Report) -> None:
@@ -1081,25 +1202,18 @@ def check_title(session: Session, report: Report) -> None:
         "title.music_irq_installed",
         installed,
         {"irq_vector": vector},
-        f"$0314 inside the music player ${MUSIC_START:04X}-${MUSIC_END - 1:04X}",
+        f"$0314, or the vector src/title.s passes on to, inside the music player "
+        f"${MUSIC_START:04X}-${MUSIC_END - 1:04X}",
     )
+    check_title_picture(session, report)
+    # Stay stopped in the text panel, below the picture, for the next two checks.
+    pause_in_lines(session, 212, 230)
     check_registers(session, report, "title", TITLE_D018)
     check_character_source(session, report)
     assert session.monitor is not None
-    title_pointers = list(
-        session.monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
-    )
-    title_enable = session.monitor.memory_paused(0xD015, 0xD015)[0]
     title_memsiz_raw = session.monitor.memory_paused(0x37, 0x38)
     title_memsiz = title_memsiz_raw[0] | title_memsiz_raw[1] << 8
-    report.equal("title.tableau_sprite_pointers", title_pointers, TITLE_SPRITE_POINTERS)
     report.equal("title.memsiz_clear_of_sprite_pointers", title_memsiz, FLIGHT_MEMSIZ)
-    report.check(
-        "title.tableau_sprites_enabled",
-        title_enable in (COAST_ENABLE, THRUST_ENABLE),
-        f"$D015=${title_enable:02X}",
-        f"title tableau keeps sprites 0-5 and 7 active, with sprite 6 pulsing ({COAST_ENABLE} or {THRUST_ENABLE})",
-    )
     check_rendered_pixels(session, report, "title")
     session.snapshot("title")
     report.facts["title_screen"] = [line for line in screen if line.strip()]
@@ -1124,9 +1238,17 @@ def trigger_attract(session: Session) -> list[str]:
 
 
 def sprites_enabled(session: Session) -> int:
-    """Read $D015 at this instant, then let the emulator run on."""
+    """Read $D015 two frames from now, then let the emulator run on.
+
+    The title switches its sprites on in the first frame after its text appears.
+    """
     monitor = session.monitor
     assert monitor is not None
+    for _ in range(2):
+        pause_in_lines(session, 60, 190)
+        monitor.resume()
+        pause_in_lines(session, 212, 230)
+        monitor.resume()
     mask = monitor.memory_paused(0xD015, 0xD015)[0]
     monitor.resume()
     return mask
@@ -1468,14 +1590,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             [line for line in reentry_flight if line.strip()],
             "F7 from an attract-returned title reaches the flight HUD",
         )
-        # The title deliberately reclaims all eight sprites for its animated
-        # tableau.  A title re-entered from flight must establish that mask,
-        # rather than inheriting a frozen flight or explosion mask.
+        # The title uses its own sprites. A title re-entered from flight must
+        # establish their mask, not inherit a frozen flight or explosion mask.
         report.check(
-            "title.tableau_reestablished_after_flight",
-            all(mask in (COAST_ENABLE, THRUST_ENABLE) for mask in title_sprites.values()),
+            "title.sprites_reestablished_after_flight",
+            all(mask in TITLE_ENABLE for mask in title_sprites.values()),
             {name: f"${mask:02X}" for name, mask in title_sprites.items()},
-            f"$D015={COAST_ENABLE} or {THRUST_ENABLE} on every title re-entry",
+            f"$D015={TITLE_ENABLE[0]} or {TITLE_ENABLE[1]} on every title re-entry",
         )
         report.facts["attract"] = {
             "starts": starts,
@@ -1520,6 +1641,22 @@ def check_flight(session: Session, report: Report) -> None:
         SOUND_START <= int(vector[1:], 16) < TERRAIN_START,
         {"irq_vector": vector},
         f"$0314 inside the sound module ${SOUND_START:04X}-${TERRAIN_START - 1:04X}",
+    )
+    vic = monitor.memory_paused(0xD000, 0xD02E)
+    sprites = {"outline": vic[1], "fill": vic[3], "exhaust": vic[13]}
+    report.check(
+        "flight.no_lander_left_by_the_title",
+        max(sprites.values()) < 50,
+        sprites,
+        "lander sprites above the screen until the first frame places them",
+    )
+    report.equal(
+        "flight.title_registers_released",
+        {
+            "d011": vic[0x11] & 0x7F, "d016": vic[0x16] & 0x1F, "raster_irq": vic[0x1A] & 1,
+            "multicolour": vic[0x1C], "expanded": vic[0x17] | vic[0x1D],
+        },
+        {"d011": 0x1B, "d016": 8, "raster_irq": 0, "multicolour": 0, "expanded": 0},
     )
     sid = monitor.memory_paused(0xD400, 0xD418)
     report.check(
@@ -2045,6 +2182,94 @@ def player_stick(
     return 15 + coast if pointer == 187 else 7 + coast
 
 
+def check_game_over(args: argparse.Namespace, report: Report) -> None:
+    """Lose every lander twice: once to hear the dirge out, once to cut it short."""
+    session = Session(
+        args, shot_prefix=f"{args.shot_prefix}-over", control_port_io=True, warp=True
+    )
+    monitor = session.monitor
+    assert monitor is not None
+
+    def jiffies() -> int:
+        return int.from_bytes(monitor.memory_paused(0xA0, 0xA2), "big")
+
+    def start_game() -> list[str]:
+        monitor.inject_paused(F7)
+        monitor.resume()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            screen = session.screen()
+            if all(needle in "\n".join(screen).lower() for needle in FLIGHT_NEEDLES):
+                if status_values(screen)[0] is not None:
+                    return screen
+            monitor.resume()
+            time.sleep(0.01)
+        raise TimeoutError("no flight after F7")
+
+    def lose() -> None:
+        deadline = time.monotonic() + 100
+        while not monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]:
+            if time.monotonic() > deadline:
+                raise TimeoutError("the dirge never started")
+            monitor.resume()
+            time.sleep(0.002)
+
+    try:
+        monitor.set_joyport(1, 0x1F)
+        session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+        # A player who only crashes scores nothing, so give them a record to keep.
+        record = 74321
+        monitor.set_memory(SAVED_HIGH_SCORE, record.to_bytes(3, "little"))
+        # Line 50 reads it when the title hands over.
+        first = status_values(start_game())[0]
+        lose()
+        began = jiffies()
+        raw = monitor.memory_paused(0x0314, 0x0315)
+        vector = raw[0] | raw[1] << 8
+        over = session.screen()
+        session.snapshot("dirge")
+        while monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]:
+            monitor.resume()
+            time.sleep(0.002)
+        lasted = (jiffies() - began) / 60
+        report.check(
+            "game_over.dirge_plays_for_15_to_20_seconds",
+            15 <= lasted <= 20 and DIRGE_START <= vector < DIALS_START
+            and "game over" in "\n".join(over).lower(),
+            {"seconds": round(lasted, 1), "irq_vector": f"${vector:04X}"},
+            "a player's game over hooks src/dirge.s for 15 to 20 seconds",
+        )
+        # No key has been pressed since the game began.
+        title = session.wait_for_screen(TITLE_NEEDLES, 30.0)
+        installed, chained = music_irq_installed(session)
+        report.check(
+            "game_over.returns_to_title_by_itself",
+            installed,
+            {"title": [line for line in title if line.strip()], "irq_vector": chained},
+            "the title and its music, with no key pressed",
+        )
+        monitor.resume()
+        second = status_values(start_game())[0]
+        report.equal("game_over.high_score_survives_the_title", [first, second], [record] * 2)
+        lose()
+        monitor.resume()
+        time.sleep(0.02)
+        again = start_game()
+        raw = monitor.memory_paused(0x0314, 0x0315)
+        vector = raw[0] | raw[1] << 8
+        report.check(
+            "game_over.f7_cuts_the_dirge_short",
+            not monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]
+            and SOUND_START <= vector < TERRAIN_START,
+            {"irq_vector": f"${vector:04X}", "screen": [line for line in again if line.strip()]},
+            "a new game with the flight sound hooked again",
+        )
+    finally:
+        monitor.set_joyport(1, 0x1F)
+        session.close()
+    report.screenshots.extend(session.screenshots)
+
+
 def check_player_landing(args: argparse.Namespace, report: Report) -> None:
     """Land through the joystick, as a player would, and inspect the next level.
 
@@ -2531,6 +2756,9 @@ def parse_args() -> argparse.Namespace:
         help="CPU-side RNG PRG expected at $7800-$7FFF",
     )
     parser.add_argument("--dials-prg", type=Path)
+    parser.add_argument("--dirge-prg", type=Path)
+    parser.add_argument("--title-prg", type=Path)
+    parser.add_argument("--title-art-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
     parser.add_argument(
         "--sound-prg",
@@ -2639,6 +2867,7 @@ def run(args: argparse.Namespace) -> int:
     print("phase: player", file=sys.stderr, flush=True)
     try:
         check_player_landing(args, report)
+        check_game_over(args, report)
     except (ConnectionError, OSError, RuntimeError, TimeoutError) as error:
         report.check(
             "player.phase_completed",

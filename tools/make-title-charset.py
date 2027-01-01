@@ -2,8 +2,9 @@
 """Build the RAM character set at VIC-bank-2 $8800, shared by title and flight.
 
 The normal C64 character ROM is copied first, so ordinary PETSCII text keeps
-working. The title then gets its chunky logo and star glyphs, and flight gets
-the lunar surface: dithered rock, slopes, craters, pad trusses and faint stars.
+working. Flight then gets the lunar surface: dithered rock, slopes, craters, pad
+trusses and faint stars. The title prints its text panel with the same glyphs; its
+logo belongs to the picture that tools/make-title-picture.py paints.
 
 The rock is lit from the upper left, where the Earth hangs. Every rock glyph is
 dithered from one continuous brightness curve, so the surface fades with depth
@@ -42,19 +43,8 @@ from pathlib import Path
 LOAD_ADDRESS = 0x8800
 CHARSET_BYTES = 256 * 8
 
-# The title writes these codes directly into the screen matrix; PETSCII text
-# continues to use the copied ROM glyphs.  Keep them out of the $80-$8f range:
-# BASIC's printed function-key keycaps use screen codes there.
-LOGO_CODES = {
-    "l": 240,
-    "u": 241,
-    "n": 242,
-    "a": 243,
-    "i": 244,
-    "g": 245,
-    "h": 246,
-    "t": 247,
-}
+# Codes 240-247 keep their ROM shapes. Stay out of the $80-$8f range: BASIC's
+# printed function-key keycaps use screen codes there.
 STAR_DIM = 248
 STAR_BRIGHT = 249
 # Flight-only extras: a small sparkle for the sky and a crater for the rock.
@@ -79,38 +69,6 @@ def glyph(rows: list[str]) -> bytes:
 
 
 GLYPHS = {
-    LOGO_CODES["l"]: glyph([
-        "##......", "##......", "##......", "##......",
-        "##......", "##......", "#######.", "........",
-    ]),
-    LOGO_CODES["u"]: glyph([
-        "##....##", "##....##", "##....##", "##....##",
-        "##....##", "###..###", ".######.", "........",
-    ]),
-    LOGO_CODES["n"]: glyph([
-        "##....##", "###...##", "####..##", "##.##.##",
-        "##..####", "##...###", "##....##", "........",
-    ]),
-    LOGO_CODES["a"]: glyph([
-        ".######.", "##....##", "##....##", "########",
-        "##....##", "##....##", "##....##", "........",
-    ]),
-    LOGO_CODES["i"]: glyph([
-        ".######.", "...##...", "...##...", "...##...",
-        "...##...", "...##...", ".######.", "........",
-    ]),
-    LOGO_CODES["g"]: glyph([
-        ".######.", "##....##", "##......", "##..####",
-        "##....##", "##....##", ".######.", "........",
-    ]),
-    LOGO_CODES["h"]: glyph([
-        "##....##", "##....##", "##....##", "########",
-        "##....##", "##....##", "##....##", "........",
-    ]),
-    LOGO_CODES["t"]: glyph([
-        "########", "...##...", "...##...", "...##...",
-        "...##...", "...##...", "...##...", "........",
-    ]),
     STAR_DIM: glyph([
         "........", "........", "........", "........",
         "....#...", "........", "........", "........",

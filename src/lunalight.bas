@@ -1,9 +1,9 @@
   10 rem save"luna081426",8,1
-  20 sys27907:clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
+  20 sys27907:sys25091:clr:poke53265,11:poke53280,0:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5)
-  30 sys30720:sys26880:gosub1020:sys26883:sys27904:gosub990
+  30 sys30720:sys32768:sys26880:gosub1020:sys32774:sys26883:sys27904:gosub990
   40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:poke53280,11:poke53281,0:rb=31744:rz=1
-  50 ep=250:hp=-20
+  50 ep=250:hp=-20:hs=peek(30480)+256*peek(30481)+65536*peek(30482)
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
@@ -88,6 +88,7 @@
   780 ife7thene7=.:a$="{lgrn}fuel tanks full":gosub982
   785 ifnm<.orfe<1thennf=1:nm=.
   790 ifnf=1thena$="{rvof}{orng}game over":ep=250:hp=-20:ifpt>hsthenifam=.thenhs=pt:gosub1500
+  791 ifnfthenhh=int(hs/256):poke30480,hs-hh*256:poke30482,hh/256:poke30481,hh-int(hh/256)*256
   792 ifnfthenifamthennf=.:gosub982:goto20
   795 ifnfgoto982
   829 rem a landing earns the next level and new ground; a crash retries this one
@@ -99,46 +100,32 @@
   839 rem screen sits at $8400 inside the string heap's descent; collect here
   840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys30732:gosub1197:pokev+21,peek(v+21)and188:goto90
   900 rv=peek(rb+ri):ri=ri+1:return
-  960 getz$
-  970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
-  980 goto960
+  950 rem game over: a funeral march, then the title; f7 starts a new game at once
+  960 sys27907:sys25088
+  965 getz$:ifz$<>"{f7}"thenifpeek(25094)then965
+  967 sys25091:ifz$<>"{f7}"thengoto20
+  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
   982 ck=peek(27916):print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
-  984 poke679,153:sys30732:ifnfgoto960
+  984 ifnfgoto960
+  985 poke679,153:sys30732
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
   987 gosub990:print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);a$;:return
   990 ifckthenpoke679,4:sys30732:return
   1000 poke54277,80:poke54278,0:poke54273,17:poke54272,37:poke54276,17
   1010 poke679,1:sys30732:poke54276,16:poke679,3:sys30732:return
-  1020 am=.:poke53269,.:poke53264,.:poke53271,.:poke53278,.:poke53279,.:poke53272,18:print"{clr}":poke53280,11:poke53281,0
-  1025 poke34808,187:poke34809,246:poke34810,253:poke34811,254:poke34812,243:poke34813,245:poke34814,195:poke34815,244
-  1026 poke53248,124:poke53249,104:poke53250,124:poke53251,104:poke53252,44:poke53253,48:poke53254,44:poke53255,48
-  1027 poke53256,160:poke53257,124:poke53258,160:poke53259,124:poke53260,124:poke53261,104:poke53262,180:poke53263,52
-  1028 poke53264,0:poke53271,0:poke53276,0:poke53277,0:poke53287,1:poke53288,0:poke53289,1:poke53290,6:poke53291,1:poke53292,6:poke53293,7:poke53294,15:poke53269,255
-  1030 poke214,5:print:printtab(11)"{lblu}l u n a l i g h t";
-  1035 poke34043,240:poke34045,241:poke34047,242:poke34049,243:poke34051,240:poke34053,244:poke34055,245:poke34057,246:poke34059,247
-  1040 poke214,15:print:print"{lblu}   mit license 1985-2026 s.hardison"
-  1045 poke214,17:print:print"{lblu}        contributors:"
-  1050 poke214,18:print:print"{lblu}          - t.hardison"
-  1055 print"{down}";
-  1060 printtab(11);
-  1065 poke33836,248:poke33907,248:poke33955,248:poke34026,248:poke34118,248:poke34184,248:poke34247,248:poke34346,248:ta=ti:tm=180:ty=104:bd=1:tw=.
-  1070 print"press {rvon}f7{rvof} to start"
+  1020 am=.:print"{clr}":poke53281,0:sys32771
+  1030 poke214,19:print:printtab(11)"press {rvon}f7{rvof} to start"
+  1040 poke214,21:print:printtab(3)"{lblu}1985-2026 s.hardison & t.hardison";
   1071 rem announce attract mode in seconds
   1072 sl=peek(26886)+peek(26887)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
   1074 t0=ti
-  1080 gosub1092:getf$:iff$="{f7}"thenreturn
+  1080 getf$:iff$="{f7}"thenreturn
   1082 iff$<>""thent0=ti
   1084 if(peek(56320)and31)<>31thent0=ti
   1086 tt=ti-t0:iftt<.thentt=tt+5184000
   1088 iftt>=slthenam=1:return
   1090 goto1080
-  1092 ifti-ta<4thenreturn
-  1093 ta=ti:tw=(tw+1)and3:tm=tm+1:iftm>240thentm=144
-  1094 ty=ty+bd:ifty<100orty>112thenbd=-bd
-  1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
-  1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
-  1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
   1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
   1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys25856:ri=peek(28932)+256*peek(28933):fz=.
   1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160

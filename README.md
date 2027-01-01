@@ -37,6 +37,8 @@ Section map of the canonical BASIC source:
 | [`src/terrain.s`](src/terrain.s) | Terrain generator and painter at `$7100-$7577`: draws a level in about 0.07 seconds; canonical package only |
 | [`src/dials.s`](src/dials.s) | Dashboard: fall-speed, fuel and drift dials with their numbers, at `$6500-$6862`; canonical package only |
 | [`src/music.s`](src/music.s) | Three-voice IRQ title theme at `$6900-$6CFC`; canonical package only |
+| [`src/title.s`](src/title.s) | Title screen: unpacker, fade, split screen and animation at `$8000-$83FF`, picture data at `$C080-$CFDA`; canonical package only |
+| [`src/dirge.s`](src/dirge.s) | Game-over funeral march at `$6200-$64D0`; canonical package only |
 | [`archived/music-bank0.s`](archived/music-bank0.s) | The earlier title tune, linked at `$4200` for the bank-0 fallback, whose BASIC is frozen |
 | [`src/rng.s`](src/rng.s) | TOD-entropy collector and PRNG table at `$7800-$7FFF`; **used** by the canonical package for terrain generation |
 | [`archived/luna081426.bas`](archived/luna081426.bas) | Exact detokenized `luna2` baseline; `make verify-baseline` retokenizes to byte-identical [`current/luna081426`](current/luna081426) |
@@ -72,7 +74,8 @@ Added by the promotion (all verified, see below):
 | VIC bank 2 | `$DD00` low bits `01`, `poke648,132`; screen `$8400`, pointers `$87F8`, sprites rebased to `$AE7C`. Title and flight both select the RAM character set at `$8800` with `$D018=$12` |
 | Flight sound | Five-note jingles for a new level and for a crash, and a space ambience held about 19 dB below the engine |
 | Title soundtrack | A 16-bar, 32-second theme at 120 BPM. Six ominous bars in C minor (low brass line, tolling bass, nearly closed filter), two bars of build, then seven hopeful bars in E flat and a C major finish. Voice 1 is a sawtooth bass that falls onto each note like a timpani, voice 2 the melody, voice 3 the harmony. `SYS 26880` installs the player; `SYS 26883` restores the KERNAL IRQ and silences the SID, so flight and attract run without music. The player publishes its loop length in jiffies as a `.word` at `$6906/$6907`, read as `PEEK(26886)+PEEK(26887)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
-| Animated title tableau | RAM characters at `$8800-$8FFF` provide the chunky logo and twinkling stars; the normal character ROM is copied underneath so the title text remains PETSCII. `MEMSIZ` stays at `$A000` throughout — lowering it to the character page would put the top of the descending string heap at `$87FF`, straight over the sprite pointers at `$87F8-$87FF`; the character page is kept clear by the forced collection in line 840 instead. All eight sprites stage an Earth, orbiting module, bobbing LEM, exhaust and refuel flag. The title selects `$D018=$12`; line 40 disables its sprites and re-asserts the same value for flight. The star twinkle alternates on a bounded `tw` counter, not on `TI AND 8`: `TI` passes 32767 jiffies after about nine minutes of uptime, and the `AND` would then raise `ILLEGAL QUANTITY`. |
+| Game over | An 18.5-second funeral march in C minor, built on the opening of the title theme, then the title returns by itself. `F7` starts a new game at once. The high score survives the trip |
+| Title screen | A painted multicolour picture (chrome logo, Earth over a cratered horizon) above a text panel, made by [`src/title.s`](src/title.s). It fades in; the large lander flies down past the logo and hovers, light sweeps across the letters, stars twinkle, the command module crosses, and a scroller runs along the bottom. The picture sits in VIC bank 3 under the KERNAL ROM and the panel in the normal text screen; a raster interrupt changes over in row 19, which is black in both. `MEMSIZ` stays at `$A000` throughout — lowering it to protect the character page would put the top of the string heap on the sprite pointers at `$87F8-$87FF` |
 | RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 26880`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
 | Procedural terrain | A random-walk height map across all 40 columns, redrawn after every landing, with slope smoothing around each pad and one pass that trims single-column spires |
 | Level progression | Each successful landing raises the level (`lv`, shown in the status bar) and draws new ground; a crash retries the same ground. One pad disappears at level 3 and another at level 5, leaving 3. The surface gets rougher with each level, and every pad is worth 50 more points per level. F7 after game over restarts at level 1 |
@@ -101,7 +104,7 @@ pennant field and LEM fills written into the previously empty slots 243-250.
 | `{rght}` / `{down}` | Rotate lander (keyboard fallback) |
 | Shift / Ctrl / C= (`PEEK(653)`) | Thrust (keyboard fallback) |
 | `F1` | Pause / resume |
-| `F7` | Start, and restart after game over |
+| `F7` | Start, and restart after game over without waiting for the music to end |
 | `{home}` while paused | Stop to BASIC (`luna2`) |
 | Any input during attract | Return to the title screen |
 
@@ -133,11 +136,11 @@ make clean
 the RNG and the title character set are already embedded; do not use the bare
 `lunalight-blitz.prg` for play.
 
-The canonical load image spans `$0801-$C073`, so a single `,8,1` load moves about
-47 KB over the serial bus — roughly three times the bank-0 fallback. Measured with
-`-warp`: still loading at 110,000,000 cycles, title screen up at 130,000,000.
-`SMOKE_CYCLES` is therefore 135,000,000, which lands inside the title's
-~18-second song-loop window before attract mode starts, and `BENCH_CYCLES` is 200,000,000 so
+The canonical load image spans `$0801-$CFDA`, so a single `,8,1` load moves about
+51 KB over the serial bus — roughly three times the bank-0 fallback. Measured with
+`-warp`: still loading at 120,000,000 cycles, title screen up at 135,000,000.
+`SMOKE_CYCLES` is therefore 145,000,000, which lands inside the title's
+32-second song-loop window before attract mode starts, and `BENCH_CYCLES` is 200,000,000 so
 the unwarped run covers the load, the title and normal-speed attract flight (about
 100 s of wall clock, since the SID dump device does not throttle to 100%). Decode
 any screenshot with
@@ -190,7 +193,7 @@ declares `.NOTPARALLEL`; do not run them with `make -j`.
 
 MOSpeed compiles the canonical source with the same music, RNG and rebased
 bank-2 sprite assets as the original-Blitz package. Its program ends at
-`$565C`, below the dials module, so packaging appends the assets in ascending order
+`$545D`, below the dirge module, so packaging appends the assets in ascending order
 just as the canonical build does. MOSpeed remains an alternate compiler and does not replace the
 original-Blitz shipping artifact.
 
@@ -231,20 +234,24 @@ CPU-side load image, single `,8,1` load:
 
 | Range | Contents |
 | --- | --- |
-| `$0801`–`$3636` | Blitz machine code (11,832-byte PRG; 11,830 loaded code bytes) |
-| `$3637`–`$64FF` | Free: BASIC/Blitz variables and arrays grow up from here; 11,977 bytes of headroom to the dials module. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 10,441-byte filler |
+| `$0801`–`$3374` | Blitz machine code (11,126-byte PRG; 11,124 loaded code bytes) |
+| `$3375`–`$61FF` | Free: BASIC/Blitz variables and arrays grow up from here; 11,915 bytes of headroom to the dirge module. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 10,379-byte filler |
+| `$6200`–`$64D0` | Game-over music |
 | `$6500`–`$6862` | Dashboard dials |
 | `$6900`–`$6CFC` | Three-voice title theme (loop length published at `$6906/$6907`); 3 bytes of slack before the sound module |
 | `$6D00`–`$7012` | In-flight jingles and ambience |
 | `$7100`–`$7577` | Terrain generator and painter; 136 bytes of slack after it |
-| `$7600`–`$77FF` | Free |
+| `$7600`–`$770F` | Scratch for the title screen: the logo's plain colours and the fade tables |
+| `$7710`–`$7712` | High score, kept here because returning to the title runs `CLR` |
 | `$7800`–`$7BFF` | RNG entry points (`collect`, `refill`, `stir`, `wait`); see [`docs/lunalight-bas.md`](docs/lunalight-bas.md#embedded-machine-code-modules) |
 | `$7C00`–`$7FFF` | 1024-byte PRNG table BASIC PEEKs |
-| `$8000`–`$83FF` | Free, and visible to the VIC: room for 16 sprite shapes (pointers 0-15) |
+| `$8000`–`$83FD` | Title screen code |
 | `$8400`–`$87FF` | Screen matrix and sprite pointers, also seen by the VIC below |
-| `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus logo, star, lunar and dial glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
+| `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus star, lunar and dial glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
 | `$9FFF` downward | The BASIC string heap (`MEMSIZ $A000`), on the title as well as in flight. The screen matrix and the character page both lie in its descent path and `STREND` is too low for BASIC to collect on its own, so line 840 forces one collection per round with `gc=fre(.)`. `MEMSIZ` is never lowered to `$8800`: that puts the heap's top byte at `$87FF`, on top of the sprite pointers |
 | `$AE7C`–`$C073` | Sprite shapes, rebased from `$2E7C`; flag in slot 243, command module in slot 244, flag pennant field in slot 245, LEM fills in 246-250 and landing dust in 251 |
+| `$C080`–`$CFDA` | Title screen: packed picture, lander shapes, scroll text and the rest of its code |
+| `$E000`–`$FFFF` | RAM under the KERNAL: the unpacked title picture, its sprite shapes at `$F900`, colours at `$FC00` and sprite pointers at `$FFF8` |
 
 What the VIC sees in bank 2 (`$8000-$BFFF`):
 
@@ -252,7 +259,7 @@ What the VIC sees in bank 2 (`$8000-$BFFF`):
 | --- | --- |
 | `$8400`–`$87E7` | Screen matrix (`poke648,132`, `$D018=$12`) |
 | `$87F8`–`$87FF` | Sprite pointers |
-| `$8800`–`$8FFF` | RAM character set: copied ROM glyphs plus the logo, star and lunar characters, selected by `$D018=$12` |
+| `$8800`–`$8FFF` | RAM character set: copied ROM glyphs plus the star, lunar and dial characters, selected by `$D018=$12` |
 | `$9000`–`$97FF` | Character ROM image, selected by `$D018=$14`; used only during boot, before the title. `$18` selects blank RAM at `$A000`, which makes the display invisible and prevents the sprite/background collision latch that gates landing |
 | `$AEC0`–`$B0BF` | Lander shapes, pointers 187-194 |
 | `$B2C0`–`$BCBF` | Explosion shapes, pointers 203-242 |
@@ -275,10 +282,10 @@ The bank-0 fallback keeps the original layout: code `$0801-$2DC4`, sprites
 
 1. `make verify-baseline` — exact tokenized match for the frozen `luna081426` text.
 2. `make` / `make blitz` — original compiler disk → `lunalight-blitz.prg` → embed music, RNG, the title RAM character set and rebased sprites → `lunalight-blitz-full.prg`.
-3. `make verify-blitz-gameplay` — the canonical aggregate: the six-sample motion oracle at bank-2 addresses plus the runtime suite (the RAM-charset title tableau, `$A000` heap ceiling on every title entry, attract return and F7 re-entry, HUD, procedural terrain rows, generated pads and their colour pattern, refuel flag sprite, sprite residency, BASIC memory pointers, pause tile, joystick and keyboard controls, collision latch, explosion progression, the single-line crash post-mortem, attract mode with repeatable autopilot landings, string-heap reclamation between rounds, and a bank-0 control descent).
+3. `make verify-blitz-gameplay` — the canonical aggregate: the six-sample motion oracle at bank-2 addresses plus the runtime suite (the title picture against its source, its split and sprites, `$A000` heap ceiling on every title entry, attract return and F7 re-entry, HUD, procedural terrain rows, generated pads and their colour pattern, refuel flag sprite, sprite residency, BASIC memory pointers, pause tile, joystick and keyboard controls, collision latch, explosion progression, the single-line crash post-mortem, attract mode with repeatable autopilot landings, string-heap reclamation between rounds, and a bank-0 control descent).
 4. `make verify-bank2-capacity` — proves the freed region is genuinely usable: the padded artifact still passes the motion oracle and the suite, and the filler above BASIC’s live data is byte-intact.
 5. `make smoke` / `make bench` — title screenshots of the canonical artifact.
-6. `make d64` / `make d64-boot` — package `build/lunalight.d64` (one 186-block `lunalight` PRG, 478 blocks free) and boot it headless; the exit screenshot decodes to the title screen.
+6. `make d64` / `make d64-boot` — package `build/lunalight.d64` (one 202-block `lunalight` PRG, 462 blocks free) and boot it headless; the exit screenshot decodes to the title screen.
 
 Measured results for each layer are in
 [`docs/feature-layering.md`](docs/feature-layering.md).
@@ -297,7 +304,8 @@ position drift, not feel.
 | [`tools/bank2-capacity.py`](tools/bank2-capacity.py) | Measure bank-2 headroom and emit the padded capacity artifact |
 | [`tools/rebase-prg-load.py`](tools/rebase-prg-load.py) | Change a PRG load address without touching its payload |
 | [`tools/make-shapes.py`](tools/make-shapes.py) | Write the refuel flag, command module, flag pennant field, LEM fills and landing dust into spare sprite slots 243-251 |
-| [`tools/make-title-charset.py`](tools/make-title-charset.py) | Build the `$8800` RAM character set: C64 character ROM plus logo, star and lunar-surface glyphs and the terrain lookup table |
+| [`tools/make-title-charset.py`](tools/make-title-charset.py) | Build the `$8800` RAM character set: C64 character ROM plus star, lunar-surface and dial glyphs and the terrain lookup table |
+| [`tools/make-title-picture.py`](tools/make-title-picture.py) | Paint the title picture and lander, and pack them for `src/title.s`; also writes `build/title-picture.png` |
 | [`tools/vice_monitor.py`](tools/vice_monitor.py) | Shared VICE monitor helpers |
 | [`tools/embed-sprites.py`](tools/embed-sprites.py) | Merge PRG + address-sorted asset PRGs |
 | [`tools/attract-sim.py`](tools/attract-sim.py) | Python sim of the attract/terrain path |

@@ -40,6 +40,8 @@ altered.
 | Jingles and flight ambience | 12,207-byte PRG | `$0801-$37AD` | `$6CFF` | 13,650 bytes |
 | New title theme, jingles an octave lower | 12,207-byte PRG | `$0801-$37AD` | `$68FF` | 12,626 bytes |
 | Dashboard dials | 11,832-byte PRG | `$0801-$3636` | `$64FF` | 11,977 bytes |
+| Painted title screen | 11,006-byte PRG | `$0801-$32FC` | `$64FF` | 12,803 bytes |
+| Game-over music and return to the title | 11,126-byte PRG | `$0801-$3374` | `$61FF` | 11,915 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -62,8 +64,8 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **11,977 bytes** before the dials module.
-- The current code would overrun the old bank-0 sprite start by **1,979 bytes**;
+  retains **11,915 bytes** before the dirge module.
+- The current code would overrun the old bank-0 sprite start by **1,273 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -250,14 +252,12 @@ a final input all returned to the title
 `attract.final_input_exit_returns_to_title`).
 Attract game over no longer resets lives and flies forever: line 792 clears
 `nf`, prints the shared “game over” message, and `goto20`
-(`attract.game_over_returns_to_title`). The current title deliberately claims the
-sprites for its animated tableau: lines 1020-1028 select the `$8800` RAM character
-set, establish the title pointers and enable every tableau sprite (with sprite 6
-pulsing for the exhaust). `MEMSIZ` stays at `$A000` on the title as well as in
-flight (see "Title `MEMSIZ` and the sprite pointers" below). Line 40 disables the
-tableau and restores the flight character source. The
+(`attract.game_over_returns_to_title`). The title uses all
+eight sprites with shapes of its own (see "Painted title screen" below). `MEMSIZ` stays at `$A000` on the title as well as in
+flight (see "Title `MEMSIZ` and the sprite pointers" below). `SYS 32774`
+returns the sprites and the screen. The
 verifier checks title re-entry with
-`title.tableau_reestablished_after_flight` rather than expecting `$D015` to be
+`title.sprites_reestablished_after_flight` rather than expecting `$D015` to be
 clear.
 
 Those scores are the as-layered figures. The autopilot was reworked afterwards;
@@ -816,6 +816,59 @@ requires each to be whole and to point at the number beneath it. 132 canonical a
 capacity checks pass, with the motion oracle 6 of 6 on both, and the MOSpeed build flies
 its demo.
 
+## Painted title screen
+
+The owner asked for a title screen of top commercial quality. `src/title.s` replaced the
+BASIC tableau, and `tools/make-title-picture.py` paints its picture from arithmetic.
+
+- **Picture.** 160x152 multicolour pixels in rows 0-18: a chrome logo, the Earth lit from
+  the left, and a cratered horizon shaded from a height field. 6,400 bytes of bitmap,
+  704 of sprites and 1,520 of colours pack to 3,286.
+- **Motion.** The picture fades in over four steps. A 48x42 lander flies down past the logo
+  and hovers, light crosses the letters, a corner glints, stars twinkle, the command module
+  passes behind the lander, and a scroller gives the controls and credits. Everything runs in the
+  interrupt, once a frame; the old tableau moved every fourth jiffy.
+- **Memory.** Code fills `$8000-$83FF`, which had been free. The picture data and the rest of
+  the code load at `$C080-$CFDA`, behind the sprites. The picture unpacks to `$E000`, under
+  the KERNAL ROM. Two memory scans during the demo, one for each compiler, found none of it in use.
+  BASIC lost 826 bytes, so the game itself has more room than before.
+
+**The split.** Rows 19-24 stay the normal text screen in VIC bank 2, so BASIC prints there and the
+tests read it as before. The music interrupt can take 491 cycles, so the title acknowledges the
+timer itself and lets the raster interrupt cut in. The change happens in row 19, through an
+invalid mode that displays black. That alone was not enough: 11 of 2,216 frames showed a few light
+blue pixels, which the VIC had fetched in the middle of the change. Row 19 now has black
+in both colour memories, and 1,304 PAL and 1,447 NTSC frames were clean.
+
+**Before the title.** The program used to show a blue screen full of `@` for the 4 seconds the
+entropy collector needs. Line 20 now blanks the display first.
+
+**Leaving it.** The flight loop switches the lander on one step before it places it, so for two
+jiffies a lander showed where the title's had hovered. `SYS 32774` now parks those sprites above
+the screen (`flight.no_lander_left_by_the_title`).
+
+## Game-over music
+
+The owner asked for 15 to 20 seconds of music in the spirit of a funeral dirge, and then the title.
+`src/dirge.s` plays 74 sixteenths at 60 beats a minute, 18.5 seconds, in C minor: the rising fifth
+and the half-step sigh that open the title theme, in the long, long-short rhythm of a funeral march.
+A falling bass marks every beat, one held tone runs above the melody, and the last
+two seconds fade out.
+
+- Recorded in VICE on both SID models: all 47 notes in tune, no gaps, 1,112 jiffies measured
+  from BASIC.
+- It is a player of its own. BASIC stops `src/sound.s`, starts the dirge, and waits for its flag or
+  `F7` (lines 960-967). `F7` starts a new game at once, as before.
+- Going back to line 20 runs `CLR`, which would have wiped the high score, so line 791 keeps it at
+  `$7710-$7712` and line 50 reads it back. The demo's return to the title used to lose it too.
+- The demo does not play the dirge; it returns to the title as before.
+
+Pinned by `game_over.*`, which loses every lander twice in a player's game.
+
+141 canonical and 144 capacity checks pass, with the motion oracle 6 of 6 on both. The bank-0
+package is untouched. The title and the dirge were also loaded on a Commodore 64 Ultimate, where
+the title ran correctly. The dirge has been measured from VICE recordings only, not on the machine.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -882,6 +935,9 @@ This hazard is specific to bank 2. In `archived/lunalight-bank0.bas` the screen 
 no equivalent.
 
 ### Title tableau regressions: three separate faults
+
+(The painted title screen has since replaced this tableau. The faults are kept because
+the rules they taught still hold.)
 
 The animated title tableau landed with three defects that surfaced in sequence.
 All three are worth keeping on the record because two of them look like memory
@@ -992,8 +1048,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 10,441 bytes of contiguous filler plus the reserve above the
-code, well clear of the dials module at `$6500`. The title's separate character
+still demonstrates 10,379 bytes of contiguous filler plus the reserve above the
+code, well clear of the dirge module at `$6200`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.
@@ -1005,23 +1061,23 @@ what keeps the heap from ever descending that far.
 | `make verify-baseline` | Exact byte match: `archived/luna081426.bas` retokenizes to `current/luna081426` |
 | `make verify-blitz-motion` (canonical, `$8400`/`$87F8`/`$AE7C`) | 6 of 6 samples within the recorded tolerances |
 | `make verify-bank0-motion` (fallback, `$0400`/`$07F8`) | 6 of 6 samples within the recorded tolerances |
-| `make verify-bank2` (canonical runtime suite) | Canonical runtime gate, including the RAM title charset, the `$A000` heap ceiling on every title entry (`title.memsiz_clear_of_sprite_pointers`, `title.reentry_uses_normal_memsiz`), attract return plus F7 flight restart (`title.reentry_f7_starts_flight`), title tableau re-entry, four-cell pad geometry, two-colour flag layover, bounded LEM fills, attract cadence and string-heap reclamation |
+| `make verify-bank2` (canonical runtime suite) | Canonical runtime gate, including the RAM title charset, the `$A000` heap ceiling on every title entry (`title.memsiz_clear_of_sprite_pointers`, `title.reentry_uses_normal_memsiz`), attract return plus F7 flight restart (`title.reentry_f7_starts_flight`), the title picture against its packed source, its split and sprites, title re-entry, four-cell pad geometry, two-colour flag layover, bounded LEM fills, attract cadence and string-heap reclamation |
 | `make verify-blitz-gameplay` (canonical aggregate) | Motion oracle plus the canonical runtime suite |
 | `make verify-bank2-capacity` | Padded artifact (`BANK2_RUNTIME_RESERVE=1536`): motion oracle, runtime suite and `capacity.free_filler_intact_above_basic_data` |
 | Attract soak, post-fix | 7,870 C64 seconds (131 minutes) of continuous demo: lowest `FRETOP $9F88`, peak heap in flight 120 bytes, no descent toward the screen matrix |
 | Bank-0 collision control descent | `$D01F` union `$D1`, first latch at sprite Y 204 on `build/lunalight-bank0-blitz-full.prg` (`reference.sprite_background_collision_latched`) |
-| `make smoke` | Exit screenshot captures the animated title tableau and its `press f7 to start` prompt. The chunky logo uses custom RAM character codes, so the plain screen decoder does not spell it out |
-| `make d64-boot` | `build/lunalight.d64` lists one 186-block `lunalight` PRG with 478 blocks free, autoloads, and reaches the same title screen |
+| `make smoke` | Exit screenshot captures the title picture and its `press f7 to start` prompt. The logo is part of the picture, so the screen decoder does not spell it out |
+| `make d64-boot` | `build/lunalight.d64` lists one 202-block `lunalight` PRG with 462 blocks free, autoloads, and reaches the same title screen |
 
 ## Load cost of the promoted package
 
-The canonical load image spans `$0801-$C073` (47,221 bytes) because a single
-`,8,1` load must place the code, music, RNG, title character set and sprites at
+The canonical load image spans `$0801-$CFDA` (51,164 bytes) because a single
+`,8,1` load must place the code, music, RNG, title character set, sprites and title picture at
 their fixed addresses. The bank-0
 fallback image is 15,239 bytes. Measured under `-warp`: still loading at
-110,000,000 cycles, title screen up at 130,000,000, attract mode by 150,000,000.
+120,000,000 cycles, title screen up at 135,000,000, attract mode about 32,000,000 later.
 `SMOKE_CYCLES` was raised from 80,000,000 (which captured a mid-load
-`searching for *` / `loading` screen) to 135,000,000, and `BENCH_CYCLES` from
+`searching for *` / `loading` screen) to 135,000,000 and then, with the title picture, to 145,000,000, and `BENCH_CYCLES` from
 100,000,000 to 200,000,000 so the unwarped run reaches attract-mode flight. Both
 runs pass `+autostart-delay-random` so the capture point is deterministic. The
 bench run measured ~100 s of wall clock, because the SID dump device does not
@@ -1029,9 +1085,9 @@ throttle emulation to 100%.
 
 | Artifact | Load image | Bytes |
 | --- | --- | --- |
-| Canonical `build/lunalight-blitz-full.prg` | `$0801-$C073` | 47,221 |
+| Canonical `build/lunalight-blitz-full.prg` | `$0801-$CFDA` | 51,164 |
 | Bank-0 fallback `build/lunalight-bank0-blitz-full.prg` | `$0801-$43E5` | 15,335 |
-| Capacity `build/lunalight-bank2-capacity-full.prg` | `$0801-$C073` | 47,221 |
+| Capacity `build/lunalight-bank2-capacity-full.prg` | `$0801-$CFDA` | 51,164 |
 
 The `strict` mode of `tools/verify-blitz-gameplay.py` compares the entire decoded
 screen. That only ever described the bank-0 static-terrain screen, so it is no
