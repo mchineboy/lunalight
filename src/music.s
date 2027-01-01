@@ -362,7 +362,7 @@ second_read:
     cmp #ch
     beq chord_tone
     bcs second_plays
-    inc second_held            ; held: a chord tone joins every other step
+    inc second_held            ; held: from the second step on, chord tones join in
     lda second_held
     cmp #2
     bcc second_done
@@ -512,7 +512,7 @@ second_page:   .byte 0
 second_due:    .byte 0
 second_note:   .byte 0
 second_soft:   .byte 0         ; 1 for a chord tone
-second_held:   .byte 0         ; steps since the voice last started a note
+second_held:   .byte 0         ; 0 after a melody note, 1 once it has been held or rested
 chord_index:   .byte 0
 chord_turn:    .byte 0
 next_chord:    .byte 0
