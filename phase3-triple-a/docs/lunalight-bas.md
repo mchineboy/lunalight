@@ -166,9 +166,9 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 | 725–735 | Start the landing scene; a one-leg landing skips the scoring and goes to 1800. |
 | 720 | Hide lander/exhaust, restore flag high-X bits, and call 1210 to re-arm the fill, flag field, and command module. |
 | 730 | Silence the engine and wait 26 jiffies before calculating results. |
-| 740 | A landing within three pixels of the pad centre earns a two-thirds pad-value bonus. |
-| 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
-| 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
+| 740 | A landing within three pixels of the pad centre earns 150 units of fuel (`fb`). Line 775 adds them, up to a full tank. It replaces the points bonus of Phases 1 and 2. |
+| 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the points bonus, which is always 0 now; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
+| 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then fuel bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. Line 791 stores the high score at `$7710-$7712`, out of reach of `CLR`. An attract game-over goes back to line 20. |
 | 829–833 | After a landing (`lz` set), raise the difficulty and let line 3200 decide what comes next. A crash skips this, eases the difficulty and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
@@ -346,7 +346,8 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `rf` / `rz` / `fx` / `fy` | Refuel-pad marker/index and its flag sprite position. |
 | `pf` / `lz` / `xz` | Landing verdict centre, matched pad index, and off-pad crash marker. |
 | `fm` / `fh` | `$D010` X-high masks for flags only / lander plus flags. |
-| `tp` / `pt` / `bs` / `hs` | Turn points, session score, centre bonus, high score. |
+| `tp` / `pt` / `bs` / `hs` | Turn points, session score, the old points bonus (always 0), high score. |
+| `fb` | Fuel earned by a landing in the centre of the pad. |
 | `nm` / `nf` / `cr` | LEMs remaining, game-over flag, crash-resolution flag. |
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |

@@ -24,6 +24,7 @@ After level 18 comes the ending. Then the game flies on without missions until t
 - Gravity, thrust, the landing limits and the one-leg rule are those of Phase 2.
 - A landing on the wrong pad scores, but the level repeats. The difficulty still rises by 6, as for every
   landing, so it cannot be used to play forever.
+- A landing within 3 pixels of the pad's centre earns 150 units of fuel and no extra points, up to a full tank.
 - Finishing a mission gives a full tank and one more lander, up to four.
 - A crash keeps the ground and the mission's progress, as in Phase 2.
 - In mission 4 the marked pad is an open one. In mission 5, and on levels 17 and 18, it is the refuelling pad
