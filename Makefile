@@ -63,9 +63,9 @@ BANK2_RUNTIME_RESERVE ?= 1536
 MOSPEED_JAR ?= $(TOOLS_DIR)/mospeed/basicv2.jar
 MOSPEED_URL ?= https://github.com/EgonOlsen71/basicv2/raw/master/dist/basicv2.jar
 # Locked regions matching canonical layout: eva/boom/dirge/dials/music/sound/terrain/RNG/title
-# code $5800-$83FF, title character set $8800-$8FFF, and explosion shapes, rebased
+# code $5800-$83FF, title character set and song $8800-$93FF, and explosion shapes, rebased
 # sprites and title picture $A000-$CFFF.
-MOSPEED_MEMHOLE := $$5800-$$83FF,$$8800-$$8FFF,$$A000-$$CFFF
+MOSPEED_MEMHOLE := $$5800-$$83FF,$$8800-$$93FF,$$A000-$$CFFF
 MOSPEED_PRG := $(BUILD_DIR)/lunalight-mospeed.prg
 MOSPEED_FULL := $(BUILD_DIR)/lunalight-mospeed-full.prg
 
@@ -83,6 +83,8 @@ MUSIC_SRC := $(SRC_DIR)/music.s
 MUSIC_CFG := $(TOOLS_DIR)/music.cfg
 MUSIC_OBJ := $(BUILD_DIR)/music.o
 MUSIC_PRG := $(BUILD_DIR)/music.prg
+# The same link writes the song, which sits at $9000 below BASIC's strings.
+SONG_PRG  := $(MUSIC_PRG).song
 # Canonical link addresses. Dials, music, sound, terrain and RNG sit below $8000, so
 # compiled code can grow to $5EFF and $8000-$83FF stays free inside VIC bank 2.
 MUSIC_ADDRESS := 0x6900
@@ -177,13 +179,13 @@ D64_MOSPEED := $(BUILD_DIR)/lunalight-mospeed.d64
 # The canonical image runs from $0801 to just under $D000, so a single ",8,1" load moves
 # ~51KB over the serial bus: measured still loading at 120,000,000 cycles and showing
 # the title at 135,000,000 (autoload, then ~4s of TOD entropy collection for the RNG).
-# 145,000,000 lands inside the title's 32-second window, before attract mode starts.
+# 145,000,000 lands inside the title's 53-second window, before attract mode starts.
 # The bank-0 fallback is a third of the size and needs far less.
 SMOKE_CYCLES ?= 145000000
-# 200,000,000 unwarped cycles: autoload, title, then attract-mode flight at
+# 220,000,000 unwarped cycles: autoload, title, then attract-mode flight at
 # normal speed, which is what makes this run useful for judging cadence. The SID
 # dump device does not throttle to 100%, so the measured wall time is ~100s.
-BENCH_CYCLES ?= 200000000
+BENCH_CYCLES ?= 220000000
 
 GIF := docs/lunalight-gameplay.gif
 GIF_DRIVER := $(TOOLS_DIR)/make-gameplay-gif.py
@@ -242,6 +244,8 @@ $(MUSIC_OBJ): $(MUSIC_SRC) | $(BUILD_DIR)
 
 $(MUSIC_PRG): $(MUSIC_OBJ) $(MUSIC_CFG)
 	$(LD65) -C $(MUSIC_CFG) -S $(MUSIC_ADDRESS) -o $@ $(MUSIC_OBJ)
+
+$(SONG_PRG): $(MUSIC_PRG)
 
 $(MUSIC_BANK0_OBJ): $(MUSIC_BANK0_SRC) | $(BUILD_DIR)
 	$(CA65) -o $@ $<
@@ -360,9 +364,9 @@ $(BLITZ_PRG): $(BUILD_DIR)/lunalight.prg $(BLITZ_DISK) $(BLITZ_DRIVER) $(TOOLS_D
 		--c1541 $(C1541)
 
 # Ascending embed order: code, boom $5F00, dirge $6200, dials $6500, music $6900, sound $6D00, terrain $7100, RNG $7800-$7FFF, title code $8000,
-# character set $8800, rebased sprites $AE7C, then the title picture $C080.
-$(BLITZ_FULL): $(BLITZ_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BLITZ_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
+# character set $8800, song $9000, explosion $A000, rebased sprites $AE7C, then the title picture $C080.
+$(BLITZ_FULL): $(BLITZ_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BLITZ_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
 
 # Bank-0 fallback: pre-promotion source, original sprites at $2E7C, music $4200.
 blitz-bank0: $(BLITZ_BANK0_FULL)
@@ -452,6 +456,7 @@ verify-bank2: $(BLITZ_FULL) $(BLITZ_BANK0_FULL) $(BANK2_VERIFY_DRIVER) $(TERRAIN
 		--title-prg $(TITLE_PRG) \
 		--title-art-prg $(TITLE_ART_PRG) \
 		--music-prg $(MUSIC_PRG) \
+		--song-prg $(SONG_PRG) \
 		--rng-prg $(RNG_PRG) \
 		--title-charset $(TITLE_CHARSET) \
 		--canonical-source $(SRC_BANK0) \
@@ -478,8 +483,8 @@ $(BANK2_CAPACITY_PRG) $(BANK2_CAPACITY_REPORT): $(BLITZ_PRG) $(SPRITES_BANK2_SHA
 		--report $(BANK2_CAPACITY_REPORT) \
 		--reserve-bytes $(BANK2_RUNTIME_RESERVE)
 
-$(BANK2_CAPACITY_FULL): $(BANK2_CAPACITY_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BANK2_CAPACITY_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
+$(BANK2_CAPACITY_FULL): $(BANK2_CAPACITY_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BANK2_CAPACITY_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
 
 verify-bank2-capacity: $(BANK2_CAPACITY_FULL) $(BANK2_CAPACITY_REPORT) $(BLITZ_BANK0_FULL) $(BANK2_VERIFY_DRIVER) $(TERRAIN_MODEL) $(BLITZ_GAMEPLAY_BASELINE) $(BLITZ_GAMEPLAY_DRIVER) $(TOOLS_DIR)/vice_monitor.py
 	$(PYTHON) $(BLITZ_GAMEPLAY_DRIVER) \
@@ -509,6 +514,7 @@ verify-bank2-capacity: $(BANK2_CAPACITY_FULL) $(BANK2_CAPACITY_REPORT) $(BLITZ_B
 		--title-prg $(TITLE_PRG) \
 		--title-art-prg $(TITLE_ART_PRG) \
 		--music-prg $(MUSIC_PRG) \
+		--song-prg $(SONG_PRG) \
 		--rng-prg $(RNG_PRG) \
 		--title-charset $(TITLE_CHARSET) \
 		--canonical-source $(SRC_BANK0) \
@@ -543,8 +549,8 @@ $(MOSPEED_PRG): $(SRC_CANONICAL) $(MOSPEED_JAR) | $(BUILD_DIR)
 # MOSpeed's program ends below the boom module, so every asset is appended in
 # ascending order, as in the canonical package. If it ever grows past $5EFF,
 # embed-sprites.py stops the build.
-$(MOSPEED_FULL): $(MOSPEED_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $< $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
+$(MOSPEED_FULL): $(MOSPEED_PRG) $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $< $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(EVA_ART_PRG) $(RNG_PRG) $(TITLE_PRG) $(TITLE_CHARSET) $(SONG_PRG) $(EXPLOSION_PRG) $(SPRITES_BANK2_SHAPES) $(TITLE_ART_PRG) $@
 
 # Canonical disk: self-contained promoted original-Blitz full PRG (LOAD"*",8,1 / RUN).
 $(D64): $(BLITZ_FULL)
@@ -553,7 +559,7 @@ $(D64): $(BLITZ_FULL)
 
 # Alternate MOSpeed disk: canonical compiled PRG + canonical tokenized source
 # and machine-code helpers.
-$(D64_MOSPEED): $(MOSPEED_FULL) $(BUILD_DIR)/lunalight.prg $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG)
+$(D64_MOSPEED): $(MOSPEED_FULL) $(BUILD_DIR)/lunalight.prg $(EVA_PRG) $(BOOM_PRG) $(DIRGE_PRG) $(DIALS_PRG) $(MUSIC_PRG) $(SONG_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG)
 	$(C1541) -format "lunalight,24" d64 $@ \
 		-write $(MOSPEED_FULL) lunalight \
 		-write $(BUILD_DIR)/lunalight.prg lunalight.bas \
@@ -561,6 +567,7 @@ $(D64_MOSPEED): $(MOSPEED_FULL) $(BUILD_DIR)/lunalight.prg $(EVA_PRG) $(BOOM_PRG
 		-write $(TERRAIN_PRG) terrain \
 		-write $(DIALS_PRG) dials \
 		-write $(MUSIC_PRG) music \
+		-write $(SONG_PRG) song \
 		-write $(RNG_PRG) rng
 
 run run-blitz run-bank2: $(BLITZ_FULL)

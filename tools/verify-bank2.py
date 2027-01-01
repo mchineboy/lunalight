@@ -101,6 +101,9 @@ EVA_SUIT, EVA_VISOR, EVA_CLOTH = 184, 185, 252
 SAVED_HIGH_SCORE = 0x7710
 MUSIC_START = 0x6900
 MUSIC_END = 0x6D00
+# The title song, at the bottom of BASIC's string space: src/music.s, segment SONG.
+SONG_START = 0x9000
+SONG_END = 0x93FF
 RNG_START = 0x7800
 # src/title.s owns the title's interrupt and hands the music its turns. Behind its
 # three entry points it keeps the vector it replaced and its packed streams.
@@ -161,8 +164,8 @@ CHARSET_END = 0x8FFF
 # MEMSIZ must stay at $A000 on the title as well as in flight. Lowering it to
 # the title character page put the top of the descending string heap at $87FF,
 # straight over the sprite pointers at $87F8-$87FF, so the forced collection in
-# line 840 rewrote them the first time a round ended. The heap is kept clear of
-# $8800 by that collection instead, not by a MEMSIZ guard.
+# line 840 rewrote them the first time a round ended. The heap is kept clear of the
+# title song at $9000 by that collection instead, not by a MEMSIZ guard.
 FLIGHT_MEMSIZ = 0xA000
 # The lander graphic fills its 24-pixel sprite, so its centre sits half a sprite
 # right of the $D000 value the landing verdict reads.
@@ -538,6 +541,19 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             layout["full_artifact"],
             f"covers {layout['rng']}",
         )
+    if args.song_prg is not None:
+        song_addr, song = load_prg(args.song_prg)
+        layout["song"] = hexrange(song_addr, len(song))
+        offset = song_addr - full_addr
+        report.check(
+            "static.title_song_embedded",
+            song_addr == SONG_START > CHARSET_END
+            and song_addr + len(song) - 1 <= SONG_END
+            and full[offset : offset + len(song)] == song,
+            layout["song"],
+            f"${SONG_START:04X}-${SONG_END:04X}, behind the character set",
+        )
+
     if args.music_prg is not None:
         eva_addr, eva = load_prg(args.eva_prg)
         layout["eva"] = hexrange(eva_addr, len(eva))
@@ -1215,6 +1231,23 @@ def music_irq_installed(session: Session) -> tuple[bool, str]:
     return MUSIC_START <= vector < MUSIC_END, f"${vector:04X}"
 
 
+def check_song_intact(session: Session, report: Report, name: str) -> None:
+    """BASIC's strings share $9000-$9FFF with the song, so look for damage after play."""
+    monitor = session.monitor
+    assert monitor is not None
+    if session.args.song_prg is None:
+        return
+    start, song = load_prg(session.args.song_prg)
+    resident = monitor.memory_paused(start, start + len(song) - 1, session.ram)
+    monitor.resume()
+    report.check(
+        name,
+        resident == song,
+        f"{sum(a != b for a, b in zip(resident, song))} of {len(song)} bytes differ",
+        f"{hexrange(start, len(song))} as src/music.s was assembled",
+    )
+
+
 def pause_in_lines(session: Session, first: int, last: int) -> bytes:
     """Stop the machine while the beam is in these raster lines; return $D000-$D02E."""
     monitor = session.monitor
@@ -1346,7 +1379,7 @@ def check_title(session: Session, report: Report) -> None:
 
 
 def trigger_attract(session: Session) -> list[str]:
-    """Advance the live title jiffy beyond its 20-second idle deadline."""
+    """Advance the live title jiffy beyond its idle deadline, one pass of the song."""
     monitor = session.monitor
     assert monitor is not None
     # The title text becomes visible just before line 1074 captures t0. Move
@@ -1354,7 +1387,8 @@ def trigger_attract(session: Session) -> list[str]:
     monitor.advance_instructions(10000)
     raw = monitor.memory_paused(0x00A0, 0x00A2)
     current = raw[0] << 16 | raw[1] << 8 | raw[2]
-    target = (current + 1201) % 5184000
+    length = monitor.memory_paused(MUSIC_START + 6, MUSIC_START + 7)
+    target = (current + (length[0] | length[1] << 8) + 1) % 5184000
     monitor.set_memory(
         0x00A0,
         bytes(((target >> 16) & 0xFF, (target >> 8) & 0xFF, target & 0xFF)),
@@ -1545,10 +1579,10 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         # the player before an automatic collection ever triggered. Line 840
         # therefore forces one collection per round. Seed FRETOP next to the
         # screen and require the demo to haul it back.
-        # Flight draws from the character page at $8800-$8FFF, so the seed sits
-        # just above that page: any lower and the harness itself would overwrite
-        # live glyphs.
-        heap_seed = CHARSET_END + 0x0101
+        # The title song is at $9000-$93FF, above the character page flight draws
+        # from, so the seed sits just above the song: any lower and the harness
+        # itself would overwrite it.
+        heap_seed = SONG_END + 0x0101
         zp = monitor.memory_paused(0x33, 0x38)
         memsiz = zp[4] | zp[5] << 8
         monitor.set_memory(0x33, bytes((heap_seed & 0xFF, heap_seed >> 8)))
@@ -1630,6 +1664,7 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         title_memsizes["final_exit"] = raw[0] | raw[1] << 8
         monitor.resume()
         title_sprites["final_exit"] = sprites_enabled(session)
+        check_song_intact(session, report, "attract.title_song_intact_after_demo")
         monitor.inject_paused(F7)
         monitor.stop_on_store(0xD000)
         reentry_flight = session.wait_for_screen(FLIGHT_NEEDLES, 20.0)
@@ -1641,7 +1676,7 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             "attract.jiffy_timeout_starts_demo",
             ATTRACT_NEEDLE in keyboard_text,
             [line for line in keyboard_demo if line.strip()],
-            "flight HUD marked 'attract' after a controlled +1201-jiffy advance",
+            "flight HUD marked 'attract' after the clock moves on by one pass of the song",
         )
         report.check(
             "attract.keyboard_input_returns_to_title",
@@ -1717,6 +1752,12 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             f"lowest FRETOP ${heap_low:04X}, character page "
             f"${TITLE_CHARSET_ADDRESS:04X}-${CHARSET_END:04X}",
             "string allocations never descend into the live flight glyphs",
+        )
+        report.check(
+            "strings.heap_clear_of_title_song",
+            heap_low > SONG_END,
+            f"lowest FRETOP ${heap_low:04X}, song ${SONG_START:04X}-${SONG_END:04X}",
+            "string allocations never descend into the title song",
         )
         report.check(
             "attract.final_input_exit_returns_to_title",
@@ -2396,6 +2437,7 @@ def check_game_over(args: argparse.Namespace, report: Report) -> None:
             {"title": [line for line in title if line.strip()], "irq_vector": chained},
             "the title and its music, with no key pressed",
         )
+        check_song_intact(session, report, "game_over.title_song_intact_after_game")
         monitor.resume()
         second = status_values(start_game())[0]
         report.equal("game_over.high_score_survives_the_title", [first, second], [record] * 2)
@@ -3495,6 +3537,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--title-prg", type=Path)
     parser.add_argument("--title-art-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
+    parser.add_argument("--song-prg", type=Path)
     parser.add_argument(
         "--sound-prg",
         type=Path,
@@ -3652,7 +3695,7 @@ def run(args: argparse.Namespace) -> int:
 
     report.facts["screenshots"] = report.screenshots
     report.note(
-        "Attract mode is entered by advancing the live title jiffy by 1201 ticks, "
+        "Attract mode is entered by advancing the live title jiffy by one pass of the song, "
         "not by waiting 20 wall-clock seconds. Its verification uses normal player "
         "spawn positions and score changes across complete attempts; no physics "
         "state, collision latch, landing verdict, oracle tolerance, or fixture is "

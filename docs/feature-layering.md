@@ -761,6 +761,8 @@ played the level-up jingle on 3 landings and the crash jingle on a crash.
 
 ## New title theme
 
+(The 1985 music has since replaced this theme; see "The 1985 music as the title theme".)
+
 The owner found the old tune thin and staccato, and asked for something dramatic:
 borderline ominous, with a hopeful upbeat. They also asked for the music an octave lower.
 `src/music.s` was rewritten, and both jingles moved down one octave.
@@ -854,7 +856,7 @@ the screen (`flight.no_lander_left_by_the_title`).
 
 The owner asked for 15 to 20 seconds of music in the spirit of a funeral dirge, and then the title.
 `src/dirge.s` plays 74 sixteenths at 60 beats a minute, 18.5 seconds, in C minor: the rising fifth
-and the half-step sigh that open the title theme, in the long, long-short rhythm of a funeral march.
+and the half-step sigh that opened the title theme of the time, in the long, long-short rhythm of a funeral march.
 A falling bass marks every beat, one held tone runs above the melody, and the last
 two seconds fade out.
 
@@ -982,6 +984,44 @@ links `src/rng.s` alone and is byte-identical. MOSpeed ran out of room and now c
 
 163 canonical and 166 capacity checks pass, with the motion oracle 6 of 6 on both.
 
+## The 1985 music as the title theme
+
+The owner asked for a richer, deeper version of the game's original music, `historical/lunalight-1985.sid`,
+in place of the theme described under "New title theme". They heard it as recordings first and chose the
+second version. The first sounded muddy to them.
+
+- **What is original.** The melody and the second melody, note for note, and the tempo. A bass line,
+  kick, snare and hi-hat, chords, an echo and the rise and fall of the volume are new.
+- **Why the first version was muddy.** It sent the bass and drums through the filter, which on a 6581 left
+  them 12 dB too quiet, and it flickered between chord tones about 30 times a second. Measured distortion
+  was 28 dB below the music, so it was not clipping. The theme now uses no filter and plays chord tones
+  one at a time, in the gaps of the second melody.
+- **Space.** The song did not fit in the player's kilobyte. It has its own segment at `$9000-$9354`, the
+  bottom of BASIC's string space, and the player shrank to `$6900-$6C3C`. Line 840 collects the strings
+  every round; in the 131-minute demo soak they never went more than 120 bytes below `$A000`.
+  `strings.heap_clear_of_title_song`, `attract.title_song_intact_after_demo` and
+  `game_over.title_song_intact_after_game` watch the border.
+- **The full beat.** The player closes the bass voice's gate three frames before a step, but the code that
+  shapes the bass and drums used to open it again in the same interrupt. A hit that came one or two steps
+  after another then never restarted its envelope. In recordings of that voice alone, 32 of the 90 hits in
+  the first 27 seconds sounded. `next_step` now also ends the old note, and 84 of 90 sound. In an envelope
+  model all 189 hits of the song start. The sample had the same fault, so the owner heard the theme with
+  the full beat and chose it.
+- **Same melodies as the sample.** Over two passes in a 6502 interpreter, every frame after the third
+  writes the same values to voices 2 and 3 as the sample. Only the bass and drum voice differs. No note
+  sounds in the first three frames.
+- The interrupt takes at most 539 cycles, against 491 for the old theme, and 227 on average.
+- One pass is 3,200 jiffies, 53 seconds instead of 32, so the demo starts later. BASIC reads the length
+  from the player, so the compiled program is byte-identical to the previous build. So is the bank-0 package.
+
+The game-over march and the level-up jingle still quote the theme this one replaced.
+
+167 canonical and 170 capacity checks pass, with the motion oracle 6 of 6 on both. In recordings of the
+title from the real game on both SID models, all 186 melody and 180 second-melody notes are at the right
+pitch. The MOSpeed build plays the song, flies its demo and returns to the title with the song undamaged.
+On a Commodore 64 Ultimate the song ran at the right speed and gave way to the demo after one pass. The
+owner approved the sound there before the beat was repaired; the full beat has been heard in recordings only.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -1000,7 +1040,7 @@ edge; every pointer the game uses spans `$AEC0-$BFBF`, inside the bank
 (`static.used_pointer_blocks_inside_vic_bank`). BASIC's variables and arrays live
 above the code (`VARTAB $336D`, `ARYTAB $361B`, `STREND $37DD`) and string space
 stays below the relocated sprites (`FRETOP $9FFF`, `MEMSIZ $A000` —
-`capacity.string_space_below_relocated_sprites`).
+`capacity.string_space_below_relocated_sprites`) and above the title song (`$9000-$9354`).
 
 ### The screen matrix sits inside the string heap
 
@@ -1191,7 +1231,7 @@ fallback image is 15,239 bytes. Measured under `-warp`: still loading at
 120,000,000 cycles, title screen up at 135,000,000, attract mode about 32,000,000 later.
 `SMOKE_CYCLES` was raised from 80,000,000 (which captured a mid-load
 `searching for *` / `loading` screen) to 135,000,000 and then, with the title picture, to 145,000,000, and `BENCH_CYCLES` from
-100,000,000 to 200,000,000 so the unwarped run reaches attract-mode flight. Both
+100,000,000 to 200,000,000, later 220,000,000 for the longer title theme, so the unwarped run reaches attract-mode flight. Both
 runs pass `+autostart-delay-random` so the capture point is deterministic. The
 bench run measured ~100 s of wall clock, because the SID dump device does not
 throttle emulation to 100%.

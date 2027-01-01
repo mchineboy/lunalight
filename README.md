@@ -43,7 +43,7 @@ Section map of the canonical BASIC source:
 | [`src/cavern.s`](src/cavern.s) | Cavern over the refuelling pad from level 6, at `$7A20-$7BE3`, and the low-fuel alarm, at `$7580-$75E7`; canonical package only |
 | [`src/dials.s`](src/dials.s) | Dashboard: fall-speed, fuel and drift dials with their numbers, at `$6500-$686E`; canonical package only |
 | [`src/fuel.s`](src/fuel.s) | Extra fuel burn of the later levels, at `$6870-$68F7`; canonical package only |
-| [`src/music.s`](src/music.s) | Three-voice IRQ title theme at `$6900-$6CFC`; canonical package only |
+| [`src/music.s`](src/music.s) | Three-voice IRQ title theme: player at `$6900-$6C3C`, song at `$9000-$9354`; canonical package only |
 | [`src/title.s`](src/title.s) | Title screen: unpacker, fade, split screen and animation at `$8000-$83FF`, picture data at `$C080-$CFDA`; canonical package only |
 | [`src/dirge.s`](src/dirge.s) | Game-over funeral march at `$6200-$64D0`; canonical package only |
 | [`src/boom.s`](src/boom.s) | Crash explosion: picture and flying pieces, at `$5F00-$61BA`; canonical package only |
@@ -60,7 +60,7 @@ Section map of the canonical BASIC source:
 | [`historical/lunalight-m3x1.bas`](historical/lunalight-m3x1.bas) | Reference: 2024 M3X1 rewrite |
 | [`historical/lunalight-experimental.bas`](historical/lunalight-experimental.bas) | Reference: 2024 LUNAON1 fork |
 | [`historical/lunalight-1985.bas`](historical/lunalight-1985.bas) | Reference: 1985 LIST decompilation |
-| [`historical/lunalight-1985.sid`](historical/lunalight-1985.sid) | The original music of the 1985 version, extracted as a SID file |
+| [`historical/lunalight-1985.sid`](historical/lunalight-1985.sid) | The original music of the 1985 version, extracted as a SID file; the title theme is arranged from it |
 | [`historical/LUNALIGH.D64`](historical/LUNALIGH.D64) | Historical 1985 disk image |
 
 Source text is lowercase: `petcat` maps lowercase ASCII to PETSCII uppercase.
@@ -82,13 +82,13 @@ Added by the promotion (all verified, see below):
 | ------- | -------------- |
 | VIC bank 2 | `$DD00` low bits `01`, `poke648,132`; screen `$8400`, pointers `$87F8`, sprites rebased to `$AE7C`. Title and flight both select the RAM character set at `$8800` with `$D018=$12` |
 | Flight sound | Five-note jingles for a new level and for a crash, and a space ambience held about 19 dB below the engine |
-| Title soundtrack | A 16-bar, 32-second theme at 120 BPM. Six ominous bars in C minor (low brass line, tolling bass, nearly closed filter), two bars of build, then seven hopeful bars in E flat and a C major finish. Voice 1 is a sawtooth bass that falls onto each note like a timpani, voice 2 the melody, voice 3 the harmony. `SYS 26880` installs the player; `SYS 26883` restores the KERNAL IRQ and silences the SID, so flight and attract run without music. The player publishes its loop length in jiffies as a `.word` at `$6906/$6907`, read as `PEEK(26886)+PEEK(26887)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
-| Game over | An 18.5-second funeral march in C minor, built on the opening of the title theme, then the title returns by itself. `F7` starts a new game at once. The high score survives the trip |
+| Title soundtrack | The original 1985 music ([`historical/lunalight-1985.sid`](historical/lunalight-1985.sid)), its melody and second melody kept note for note, in a fuller arrangement: 20 patterns, 53 seconds. Voice 1 adds a bass line with kick, snare and hi-hat; voice 2 plays the melody, with a soft echo in its rests; voice 3 plays the second melody, with soft chord tones in its rests. It starts nearly bare, builds, drops back for the return of the opening, and builds again. `SYS 26880` installs the player; `SYS 26883` restores the KERNAL IRQ and silences the SID, so flight and attract run without it. The player publishes its loop length in jiffies as a `.word` at `$6906/$6907`, read as `PEEK(26886)+PEEK(26887)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
+| Game over | An 18.5-second funeral march in C minor, then the title returns by itself. `F7` starts a new game at once. The high score survives the trip |
 | Explosion | 12 drawn frames from white flash to smoke at the original 48x42 size, while a landing leg and a chunk of cabin tumble away. The Earth, flag and command module stay on screen. Two voices play it: a crack, a short gap, then a deep boom |
 | Landing scene | While the score counts up, an astronaut climbs down, hops to a level spot, plants a world flag and salutes |
 | One-leg landing | If a foot misses the pad entirely, the lander tips over the edge and the astronaut waves for help. It scores nothing, gives no fuel, costs a LEM and repeats the level |
 | Title screen | A painted multicolour picture (chrome logo, Earth over a cratered horizon) above a text panel, made by [`src/title.s`](src/title.s). It fades in; the large lander flies down past the logo and hovers, light sweeps across the letters, stars twinkle, the command module crosses, and a scroller runs along the bottom. The picture sits in VIC bank 3 under the KERNAL ROM and the panel in the normal text screen; a raster interrupt changes over in row 19, which is black in both. `MEMSIZ` stays at `$A000` throughout — lowering it to protect the character page would put the top of the string heap on the sprite pointers at `$87F8-$87FF` |
-| RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 26880`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
+| RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 26880`: the collector commandeers SID voice 3 for oscillator noise, and the music player writes `$D412` too |
 | Procedural terrain | A random-walk height map across all 40 columns, redrawn after every landing, with slope smoothing around each pad and one pass that trims single-column spires |
 | Level progression | Each successful landing raises the level (`lv`, shown in the status bar) and draws new ground; a crash retries the same ground. One pad disappears at level 3 and another at level 5, leaving 3. The surface gets rougher with each level, and every pad is worth 50 more points per level. F7 after game over restarts at level 1 |
 | Difficulty | Each landing raises the difficulty. The engine burns more fuel the higher the difficulty and the faster the LEM moves, and the LEM enters faster. A crash takes back half of one landing, but never below a floor that rises with the level. By about level 30 a careful descent to the refuel pad needs more than a full tank. Level 1 plays as it always did |
@@ -103,7 +103,7 @@ Added by the promotion (all verified, see below):
 | Joystick | Port 2 (`PEEK(56320)`) for rotate and thrust, with the original keyboard controls kept as a fallback |
 | Crash post-mortem | Exactly one line per crash. An RNG-table coin flip picks either a cause line derived from the crash state (tilt, sideways, velocity, off-pad) or one of 13 `DATA` consequence lines, rotated by `PEEK(162)` |
 | Dashboard | Three dials at the top right show fall speed, fuel and drift, each with its number underneath. Needles move by themselves as pixels in the character set, so the dashboard uses no sprites. The green band on the `VEL` dial is a speed a landing survives; `HOR` reads zero at the top. Stars run across the whole sky behind it |
-| Attract mode | One title-song loop of idle (32 s, read from the player's published loop length) starts a float autopilot demo; any key or joystick input defers it. The demo never writes the high score. Each flight uses the normal `ep`/`hp` spawn and momentum sequence and selects a random pad without immediately repeating one. It dives toward a point 80 pixels beside the pad, pulls up across to it in a J-hook, falls, and finishes with one continuous late burn. The first three approaches aim at the centre for the bonus; every fourth deliberately aims just outside the left edge and crashes, demonstrating failure at an exact 25% cadence. It diverts to the refuel pad below 600 fuel |
+| Attract mode | One title-song loop of idle (53 s, read from the player's published loop length) starts a float autopilot demo; any key or joystick input defers it. The demo never writes the high score. Each flight uses the normal `ep`/`hp` spawn and momentum sequence and selects a random pad without immediately repeating one. It dives toward a point 80 pixels beside the pad, pulls up across to it in a J-hook, falls, and finishes with one continuous late burn. The first three approaches aim at the centre for the bonus; every fourth deliberately aims just outside the left edge and crashes, demonstrating failure at an exact 25% cadence. It diverts to the refuel pad below 600 fuel |
 
 The original sprite payload, the physics constants, the oracle tolerances and the
 motion fixture are unchanged by the promotion. Only the sprite payload’s **load
@@ -155,7 +155,7 @@ The canonical load image spans `$0801-$CFDA`, so a single `,8,1` load moves abou
 51 KB over the serial bus — roughly three times the bank-0 fallback. Measured with
 `-warp`: still loading at 120,000,000 cycles, title screen up at 135,000,000.
 `SMOKE_CYCLES` is therefore 145,000,000, which lands inside the title's
-32-second song-loop window before attract mode starts, and `BENCH_CYCLES` is 200,000,000 so
+53-second song-loop window before attract mode starts, and `BENCH_CYCLES` is 220,000,000 so
 the unwarped run covers the load, the title and normal-speed attract flight (about
 100 s of wall clock, since the SID dump device does not throttle to 100%). Decode
 any screenshot with
@@ -228,7 +228,7 @@ Interpreted BASIC and Reblitz remain archived bank-0 lineage paths.
 | `make run-basic` | — | Autostart the interpreted bank-0 full PRG |
 | `make mospeed` | `build/lunalight-mospeed-full.prg` | MOSpeed cross-compile of canonical `src/lunalight.bas` + bank-2 assets |
 | `make run-mospeed` | — | Autostart the MOSpeed bank-2 full PRG |
-| `make d64-mospeed` | `build/lunalight-mospeed.d64` | MOSpeed PRG + canonical `.bas` + `music` + `rng` |
+| `make d64-mospeed` | `build/lunalight-mospeed.d64` | MOSpeed PRG + canonical `.bas` + the music, song, sound, dials, terrain and random-number modules |
 | `make reblitz` | `build/lunalight-bank0-reblitz.prg` | **Experimental** JS Reblitz64 port of the bank-0 source; overruns sprites; not packaged |
 
 MOSpeed needs Java and downloads `tools/mospeed/basicv2.jar` on first use.
@@ -255,7 +255,7 @@ CPU-side load image, single `,8,1` load:
 | `$5F00`–`$61BA` | Crash explosion player |
 | `$6200`–`$64D0` | Game-over music |
 | `$6500`–`$68F7` | Dashboard dials, then the fuel burn of the later levels from `$6870` |
-| `$6900`–`$6CFC` | Three-voice title theme (loop length published at `$6906/$6907`); 3 bytes of slack before the sound module |
+| `$6900`–`$6C3C` | Title music player (loop length published at `$6906/$6907`); 195 bytes free before the sound module |
 | `$6D00`–`$70FB` | In-flight jingles, explosion sound and ambience |
 | `$7100`–`$75E7` | Terrain generator and painter, then the low-fuel alarm from `$7580` |
 | `$7600`–`$770F` | Scratch for the title screen: the logo's plain colours and the fade tables |
@@ -265,7 +265,8 @@ CPU-side load image, single `,8,1` load:
 | `$8000`–`$83FD` | Title screen code |
 | `$8400`–`$87FF` | Screen matrix and sprite pointers, also seen by the VIC below |
 | `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus star, lunar and dial glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
-| `$9FFF` downward | The BASIC string heap (`MEMSIZ $A000`), on the title as well as in flight. The screen matrix and the character page both lie in its descent path and `STREND` is too low for BASIC to collect on its own, so line 840 forces one collection per round with `gc=fre(.)`. `MEMSIZ` is never lowered to `$8800`: that puts the heap's top byte at `$87FF`, on top of the sprite pointers |
+| `$9000`–`$9354` | The title song: notes, beats, chords and frequencies for the player at `$6900`. `$9355`–`$93FF` is free for it to grow |
+| `$9FFF` downward | The BASIC string heap (`MEMSIZ $A000`), on the title as well as in flight. The title song, the character page and the screen matrix all lie in its descent path and `STREND` is too low for BASIC to collect on its own, so line 840 forces one collection per round with `gc=fre(.)`. `MEMSIZ` is never lowered to `$8800`: that puts the heap's top byte at `$87FF`, on top of the sprite pointers |
 | `$A000`–`$ADFF` | Explosion shapes (pointers 128-183), in RAM under the BASIC ROM: the VIC sees the RAM, BASIC the ROM |
 | `$AE7C`–`$C073` | Sprite shapes, rebased from `$2E7C`; flag in slot 243, command module in slot 244, flag pennant field in slot 245, LEM fills in 246-250 and landing dust in 251 |
 | `$C080`–`$CFDA` | Title screen: packed picture, lander shapes, scroll text and the rest of its code |
