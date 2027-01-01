@@ -28,6 +28,7 @@ DIALS = 0x6506
 LEVEL, PAD_HEIGHTS, PAD_COLUMNS = 0x7103, 0x7106, 0x710B
 ROOF = 0x7582
 TARGET = 0x940D
+BURNED = 0x6871  # extra fuel, which BASIC takes off in every pass
 DUST = 251
 TRUSS = (229, 230, 231)
 UPRIGHT, RIGHT, LEFT = 187, 188, 194
@@ -164,8 +165,15 @@ class Flight:
             turn = 8 if right else 4
         return turn, change, shape
 
-    def land(self, wrong_pad: bool = False) -> dict[str, Any]:
-        """Come down on the marked pad, or on any easy one; or on an unmarked one."""
+    def drain(self, keep: int) -> None:
+        """Burn fuel until only this much is left, by way of the later levels' extra use."""
+        self.monitor.set_memory(BURNED, bytes((max(0, min(255, self.status()["fuel"] - keep)),)))
+
+    def land(self, wrong_pad: bool = False, dry: bool = False) -> dict[str, Any]:
+        """Come down on the marked pad, or on any easy one; or on an unmarked one.
+
+        With `dry`, the last fuel goes in the moment of the landing.
+        """
         heights = self.read(PAD_HEIGHTS, PAD_HEIGHTS + 4)
         columns = self.read(PAD_COLUMNS, PAD_COLUMNS + 4)
         target, roof = self.read(TARGET)[0], self.read(ROOF)[0]
@@ -205,9 +213,13 @@ class Flight:
                 raise TimeoutError("the lander never came down")
             now = self.status()
             now_y = now["y"]
+            if dry and not now["dust"] and y - now_y < 30:
+                self.drain(120)
+                if now_y >= y:  # the feet are a pixel above the pad
+                    self.monitor.set_memory(BURNED, b"\xff")
             if now["dust"]:
                 self.stick()
-                return place | {"landed": True}
+                return place | {"landed": True, "fuel": now["fuel"]}
             if 128 <= now["shape"] < 140 or (passes > 30 and now_y <= 28):
                 self.stick()
                 return place | {"landed": False}
@@ -217,7 +229,7 @@ class Flight:
             if y - now_y < 6 and abs(now["drift"]) < 2:
                 goal, limit = now["x"], 0  # stay upright for the touch
             turn, change, shape = self.steer(now, goal, limit, share, 4 if y - now_y < 16 else 1)
-            fall = 4 if y - now_y < 45 else 14
+            fall = 4 - dry if y - now_y < 45 else 14
             if abs(goal - now["x"]) > 3 and not inside and now_y >= 70:
                 fall = 3 if now_y < 95 else -3
             thrust = now["fall"] >= fall or (change and now["shape"] == shape and now["fall"] > -3)
@@ -238,7 +250,7 @@ class Flight:
         raise RuntimeError(f"the autopilot lost three landers: {place}")
 
     def climb(self, place: dict[str, Any], drop: bool = False) -> bool:
-        """Lift off and dock. With `drop`, cut the engine on the way, to crash."""
+        """Lift off and dock. With `drop`, cut the engine and lose the fuel, to crash."""
         self.stick(fire=True)
         for count in range(6000):
             self.frames()
@@ -253,6 +265,7 @@ class Flight:
                 drop = False
                 self.stick()
                 while not 128 <= self.status()["shape"] < 140:
+                    self.monitor.set_memory(BURNED, b"\xff")  # and out of fuel as well
                     self.frames()
                 return False
             inside = place["cave"] and now["y"] > place["under"] - 26 and abs(now["x"] - place["beside"]) > 6
@@ -277,6 +290,23 @@ class Flight:
                 change and now["shape"] == shape and now["fall"] > fall - 3
             ))
         raise TimeoutError(f"the lander never docked: {place} {now}")
+
+
+    def hop(self, place: dict[str, Any]) -> bool:
+        """Leave the pad by a pixel or two and come down again. True if the game allows it."""
+        before = self.status()["x"]
+        self.stick(fire=True)
+        while "fire to lift off" in self.rows()[8]:
+            self.frames()
+        self.frames(20)
+        self.stick()
+        for _ in range(600):
+            self.frames()
+            if 128 <= self.status()["shape"] < 140:
+                return False
+            if "fire to lift off" in self.rows()[8]:
+                return self.status()["x"] == before
+        return False
 
 
 Checks = list[tuple[str, bool, Any]]
@@ -325,17 +355,59 @@ def night(flight: Flight) -> Checks:
 def rescue(flight: Flight) -> Checks:
     """Level 12: crash once on the way up, then dock."""
     (*_, first), place = flight.until_landed(lift_off=True)
+    hopped = flight.hop(place)
     fell = not flight.climb(place, drop=True)
     (again, *_), place = flight.until_landed(lift_off=True)
     docked = flight.climb(place)
     after = flight.until_flight()
     return [
+        ("soft_fall_back_onto_the_pad", hopped, place),
         ("crash_on_the_way_up_costs_a_lander", fell and again.get("level") == 12
-         and again["landers"] == first["landers"] - 1, {"first": first, "again": again}),
+         and again["landers"] == first["landers"] - 1 and again["fuel"] >= 995, {"first": first, "again": again}),
         ("docking_rescues_the_crew", docked and after.get("level") == 13
          and "deep rescue" in (after["card"] or []) and after["fuel"] >= 995
          and any("docked" in text for text in after["said"]), after),
     ]
+
+
+def last_drop(flight: Flight) -> Checks:
+    """Level 16: landing with an empty tank must not end the game, because the tank is filled."""
+    flight.until_flight()
+    place = flight.land(dry=True)
+    after = flight.until_flight()
+    return [("empty_landing_is_refuelled", place["landed"] and after.get("level") == 17
+             and after["fuel"] >= 995, {"flight": place, "then": after})]
+
+
+def empty_rescue(flight: Flight) -> Checks:
+    """Level 10: land on the last drop. The crew's spare fuel must still allow the lift-off."""
+    flight.until_flight()
+    place = flight.land(dry=True)
+    ready = flight.until_flight()
+    flight.stick(fire=True)
+    while "fire to lift off" in flight.rows()[8]:
+        flight.frames()
+    flight.frames(20)
+    fuel = flight.status()["fuel"]
+    return [("crew_bring_spare_fuel", place["landed"] and 480 <= fuel <= 500
+             and any("spare fuel" in text for text in ready["said"]),
+             {"flight": place, "then": ready, "fuel": fuel})]
+
+
+def held_fire(flight: Flight) -> Checks:
+    """Level 1: fire held from before the card must not close it."""
+    flight.stick(fire=True)
+    while "three times" not in flight.rows()[16]:
+        flight.frames()
+    flight.frames(120)
+    held = "three times" in flight.rows()[16]
+    flight.stick()
+    flight.frames(20)
+    flight.stick(fire=True)
+    flight.frames(40)
+    flight.stick()
+    return [("card_waits_for_fire_to_be_let_go", held and "three times" not in flight.rows()[16],
+             {"held": held, "rows": flight.rows()[14:18]})]
 
 
 def last_mission(flight: Flight) -> Checks:
@@ -367,7 +439,8 @@ def last_mission(flight: Flight) -> Checks:
     ]
 
 
-FLIGHTS = ((3, 4, supply_run), (9, 2, night), (12, 1, rescue), (18, 3, last_mission))
+FLIGHTS = ((3, 4, supply_run), (9, 2, night), (12, 1, rescue), (18, 3, last_mission),
+           (16, 1, last_drop), (10, 1, empty_rescue), (1, 1, held_fire))
 
 
 def main() -> int:

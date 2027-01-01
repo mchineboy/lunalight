@@ -170,7 +170,7 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
 | 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. Line 791 stores the high score at `$7710-$7712`, out of reach of `CLR`. An attract game-over goes back to line 20. |
-| 829–833 | After a landing (`lz` set), raise the difficulty and let line 3200 decide what comes next. A crash skips this, eases the difficulty and retries the same ground; after a crash on the way up (line 834) with a full tank. |
+| 829–833 | After a landing (`lz` set), raise the difficulty and let line 3200 decide what comes next. A crash skips this, eases the difficulty and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
 | 836–837 | Park the lander, fill and exhaust at Y 28. Line 235 enables them before line 430 has moved them to the new spawn, so a stale position would flash on the terrain. |
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
@@ -303,10 +303,11 @@ The rules are in [`missions.md`](missions.md). None of this runs in the demo, wh
 | 3000–3006 | The lander touched something while lifting off (`up`, from line 639). Climbing within 6 pixels of the pad it is ignored, a soft fall back onto the pad starts the lift-off again, and anything else is a crash. |
 | 3100–3110 | Line 460 comes here near the top, above `ct`: 25 normally, 76 during a lift-off. Clamp `po`, then test for docking against the module's X, `mx`. |
 | 3120–3130 | Docked: snap under the module, play the jingle, score 500 + 50 a level, fill the tank and go to the next level, or from level 18 to the ending. |
-| 3200–3232 | After a landing: the wrong pad repeats the level; missions 3 and 6 light a beacon (`SYS 37894`); landing on level 16 fills the tank; missions 4, 5 and level 18 go on to the lift-off with at least 500 units of fuel. |
-| 3250–3258 | Put the lander back on its pad, wait for fire, and enter the flight loop at 160. |
+| 3200–3232 | After a landing: the wrong pad repeats the level; missions 3 and 6 light a beacon (`SYS 37894`); missions 4, 5 and level 18 go on to the lift-off. |
+| 3250–3258 | Put the lander back on its pad (`lx`, `lw` for the X>=256 half), wait for fire to be let go and pressed, and enter the flight loop at 160. |
 | 3290 | The next level: new ground and the status bar. |
-| 3300–3314 | Called by line 1100. Work out the mission (`mi`) and the weight of its cargo (`cg`); when a mission begins, fill the tank, add a lander and show its card until fire, a key or about 7 seconds. |
+| 3300–3314 | Called by line 1100. Work out the mission (`mi`) and the weight of its cargo (`cg`); when a mission begins, fill the tank, add a lander and show its card until a key, a new press of fire or about 7 seconds. |
+| 3400–3412 | Called by line 783, before line 785 ends a game with an empty tank. A lander lost on the way up, level 16 and the last level of missions 1-3 give a full tank; a rescue has at least 500 units (`sf` marks it for the message). |
 | 3600–3622 | The ending: title picture and music with other text, then `SYS 37897` until F7 or fire. Afterwards set up the flight screen again and go on at level 19. |
 
 ## Embedded machine-code helpers
@@ -350,7 +351,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
 | `mi` / `om` / `cg` / `tg` | Mission 0-6, the one whose card was shown last, cargo weight, marked pad. |
-| `up` / `ct` / `lo` / `lx` / `sv` | Lifting off, the height at which line 460 leaves the loop, the pad's Y and X, crew saved. |
+| `up` / `ct` / `lo` / `lx` / `lw` / `sv` | Lifting off, the height at which line 460 leaves the loop, the pad's Y, X and X>=256 half, crew saved. |
 | `rb` / `ri` | RNG-table base `$7C00` and next-byte index. |
 | `df` | Difficulty, 0-250: 0 at level 1, 6 more for a landing, 3 less for a crash but at least `4*lv-4`. |
 

@@ -93,6 +93,7 @@
   775 bs=bs-(fu-fe):ifbs>.thena$="{cyn} "+str$(bs)+" bonus":gosub982
   778 a$="{cyn}"+str$(int(tp))+" points":gosub982
   780 ife7thene7=.:a$="{lgrn}fuel tanks full":gosub982
+  783 gosub3400
   785 ifnm<.orfe<1thennf=1:nm=.
   790 ifnf=1thena$="{rvof}{orng}game over":ep=250:hp=-20:ifpt>hsthenifam=.thenhs=pt:gosub1500
   791 ifnfthenhh=int(hs/256):poke30480,hs-hh*256:poke30482,hh/256:poke30481,hh-int(hh/256)*256
@@ -103,7 +104,6 @@
   831 df=df+6:ifdf>250thendf=250
   832 goto3200
   833 iflz=.thendf=df-3:ifdf<4*lv-4thendf=4*lv-4:ifdf>250thendf=250
-  834 ifupthenfe=1000:rem lost on the way up: the next lander brings its own tank
   835 ifamthengosub1920
   836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
   837 pokev+1,28:pokev+3,28:pokev+13,28
@@ -241,7 +241,7 @@
  2999 rem lifting off: the legs leave the pad, or come back down on it
  3000 ifpo<lo-6goto1320
  3002 ifm2<.goto160
- 3004 ifm2>5orabs(hm)>2orp<>187orabs(pp-lx)>8goto1320
+ 3004 ifm2>5orabs(hm)>2orp<>187orabs(pp-lx+256*(e2-lw))>8goto1320
  3006 goto3250
  3099 rem near the top: line 460 comes here, for the clamp and for docking
  3100 ifpo<25thenpo=25
@@ -261,13 +261,15 @@
  3200 tg=peek(37901):iftg=.ortg=lzthen3210
  3204 a$="{yel}good landing, but not the right pad":gosub982:goto835
  3210 ifmi=3ormi=6thensys37894:a$="{yel}beacon lit":gosub982
- 3212 iflv=16thenfe=1000:a$="{lgrn}fuel tanks full":gosub982
+ 3212 iflv=16thena$="{lgrn}fuel tanks full":gosub982
  3220 ifmi<4ormi>5thenifmi<>6orlv<18then3290
  3230 a$="{lgrn}crew aboard":iflv=18thena$="{lgrn}now come home"
- 3231 iffe<500thenfe=500:a$=a$+" - spare fuel"
- 3232 gosub982:lo=po:lx=pp:tp=.:bs=.:fu=fe:gc=fre(.)
- 3250 up=1:ct=76:po=lo:pp=lx:m2=.:hm=.:p=187:f=246:q=.
- 3252 pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+45,8
+ 3231 ifsfthena$=a$+" - spare fuel"
+ 3232 gosub982:lo=po:lx=pp:lw=e2:tp=.:bs=.:fu=fe:gc=fre(.)
+ 3250 up=1:ct=76:po=lo:pp=lx:e2=lw:m2=.:hm=.:p=187:f=246:q=.
+ 3251 ho=fm:iflwthenho=fh
+ 3252 pokev+16,ho:pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+45,8
+ 3253 poke679,1:sys30732:if(peek(56320)and16)=.then3253
  3254 pokes+4,128:pokev+21,191:a$="{cyn}fire to lift off":gosub987
  3256 poke679,1:sys30732:if(peek(56320)and16)thenifpeek(653)=.then3256
  3258 gosub986:goto160
@@ -278,9 +280,19 @@
  3302 poke37900,mi:ifmi=2thencg=12
  3304 ifmi=.ormi=omthenreturn
  3306 om=mi:fe=1000:ifmi>1thennm=nm+1:ifnm>4thennm=4
+ 3308 poke198,.:rl=peek(56320)and16:rem fire must be let go before it closes the card
  3310 print"{clr}":pokev+21,0:sys37888:fori=1to50
- 3312 poke679,8:sys30732:getz$:ifz$<>""or(peek(56320)and16)=.theni=50
+ 3312 poke679,8:sys30732:getz$:jv=peek(56320)and16:ifz$<>""or(rlandjv=.)theni=50
+ 3313 ifjvthenrl=1
  3314 next:return
+ 3399 rem fuel that arrives with a landing or a new lander, before line 785 ends an empty game
+ 3400 sf=.:ifmi=.thenreturn
+ 3402 ifupthenfe=1000:return
+ 3404 iflz=.thenreturn
+ 3406 tg=peek(37901):iftgtheniftg<>lzthenreturn
+ 3408 iflv=16or(mi<4andlv=mi*3)thenfe=1000
+ 3410 ifmi=4ormi=5orlv=18theniffe<500thenfe=500:sf=1
+ 3412 return
  3599 rem the ending: the title picture, six beacons and the way home
  3600 sys27907:pokev+21,0:print"{clr}":sys32768:sys26880:print"{clr}":poke53281,0:sys32771
  3602 poke214,19:print:printtab(7)"{yel}the moon is lit. come home."

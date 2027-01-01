@@ -30,6 +30,9 @@ After level 18 comes the ending. Then the game flies on without missions until t
   in the cavern. Docking fills the tank, and so does landing on level 16.
 - A lift-off begins on fire. Falling back onto the pad gently is allowed; touching anything else is a crash,
   which costs a lander and repeats the level, landing included.
+- This fuel, and the full tank for finishing missions 1-3, arrives before the game checks for an empty tank. A
+  landing on the last drop, or running dry on the way up, does not end the game.
+- The mission card and the lift-off both wait until fire has been let go.
 - The crew bring spare fuel: a lift-off starts with at least 500 units. After a crash on the way up the next
   lander has a full tank; landing twice on one tank left too little to finish.
 - To dock, rise under the command module upright, within 12 pixels of its middle, no faster than 5 and
@@ -39,7 +42,8 @@ After level 18 comes the ending. Then the game flies on without missions until t
 ## Where it lives
 
 - `src/lunalight.bas`: the rules. Lines 830-832 and 3200-3290 follow a landing, 3000-3006 a touch during
-  lift-off, 3100-3130 the docking, 3300-3314 the start of a mission and 3600-3622 the ending.
+  lift-off, 3100-3130 the docking, 3300-3314 the start of a mission, 3400-3412 the fuel a landing
+  brings and 3600-3622 the ending.
 - `src/mission.s` at `$9400`: the cards, the night, the marked pad, the sunrise and the ending's picture.
   It draws the ground by calling `src/terrain.s` and `src/cavern.s`, so the ground itself is unchanged.
 - The marked pad blinks inside the dashboard's fixed time (`src/fuel.s` calls it), so the flight loop keeps
@@ -48,5 +52,6 @@ After level 18 comes the ending. Then the game flies on without missions until t
 ## Checks
 
 `make verify-missions` compiles the game with a selectable first level and flies it with an autopilot: the
+card with fire held, landings and a lift-off without fuel, a soft fall back onto the pad, the
 wrong pad and the right one, the night and its beacon, a crash on the way up, a docking, a rescue out of a
 cavern, the ending and the level after it.
