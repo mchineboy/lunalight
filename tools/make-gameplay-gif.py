@@ -26,7 +26,7 @@ from vice_monitor import ViceMonitor
 # plain screen-text reader below.  The start prompt remains ordinary PETSCII and
 # is the stable synchronisation point for capture.
 TITLE_NEEDLES = ("press f7 to start",)
-FLIGHT_NEEDLES = ("vel", "fuel", "horz")
+FLIGHT_NEEDLES = ("vel", "fuel", "hor")
 ATTRACT_NEEDLE = "attract"
 
 
@@ -104,8 +104,10 @@ def advance_jiffies(monitor: ViceMonitor, count: int) -> None:
 def crop_inner(
     width: int, height: int, pixels: bytes, geometry: dict[str, int]
 ) -> tuple[int, int, bytes]:
-    x0 = geometry["x_offset"]
-    y0 = geometry["y_offset"]
+    # VICE 3 reports an origin 4 pixels left of the picture and 1 below its top edge;
+    # the border colour shows where it really starts.
+    x0 = geometry["x_offset"] + 4
+    y0 = geometry["y_offset"] - 1
     inner_w = geometry["width"]
     inner_h = geometry["height"]
     if x0 + inner_w > width or y0 + inner_h > height:

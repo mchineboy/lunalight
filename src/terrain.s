@@ -64,7 +64,7 @@ terrain:
     lda #NUM_STARS
     sta count
 star:
-    ldx #33                     ; columns 0-32: clear of the readouts
+    ldx #COLUMNS                ; the dashboard is drawn over any behind it
     jsr scaled
     sta column
     jsr rnd

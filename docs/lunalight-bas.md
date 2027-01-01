@@ -71,7 +71,7 @@ not work.
 | Lines | What happens |
 | --- | --- |
 | 40 | Assert `MEMSIZ=$A000`, disable title sprites, assert `$D018=$12`, clear the screen, and cache VIC (`v`), SID (`s`), and RNG-table (`rb`) addresses. |
-| 50 | Define the HUD label strings, and initial spawn position/momentum (`ep`/`hp`). |
+| 50 | Set the initial spawn position/momentum (`ep`/`hp`). |
 | 60 | Set sprite-pointer base `pn=$87F8`, fuel, lives, next spawn speed, and command-module X; build terrain with `GOSUB 1100`. Attract mode also picks its first target. |
 | 70–80 | Give sprites 2 and 3 the Earth shapes (253 and 254), colours, and shared position `(60,60)`. Sprite 3 is the blue disc; sprite 2 supplies white detail. |
 | 90 | Start a round: `po` is lander Y, `pp` is lander X, and `hm` is horizontal momentum. |
@@ -128,19 +128,20 @@ two flag sprites. `fh=67+fm` additionally enables the high bit for outline,
 fill, and exhaust, while intentionally leaving sprite 7's bit clear: the module
 must remain below X=256.
 
-## HUD update (500–621)
+## Dashboard update (500–600)
 
-The HUD is deliberately printed only in the upper rows; printed characters are
-solid collision targets for the LEM.
+The readings are drawn by `src/dials.s` in rows 1-5, columns 28-39. Anything on
+screen is a solid collision target for the LEM, so the dashboard stays in the upper rows.
 
 | Lines | What happens |
 | --- | --- |
-| 500–531 | Choose green/yellow/red from vertical speed and print `VEL` plus `INT(m2)`. |
-| 535–571 | Clamp fuel at zero, choose its warning colour, and print `FUEL`. |
-| 580–621 | Clamp horizontal speed to displayable values, choose a colour, and print `HORZ`. |
+| 500 | Take the whole part of the fall speed. The dashboard shows no less than -99. |
+| 535 | Clamp fuel at zero. |
+| 580–590 | Clamp horizontal speed to displayable values. |
+| 600 | Poke the three readings and call the update. It chooses the colours, prints the numbers and moves the needles. |
 
-`c$` is a left cursor movement followed by a space. It erases an old final digit
-when a displayed number gets shorter.
+The update always takes the same time, which was chosen to match the printing it
+replaced. That time is part of the flight loop's pace, and so of the physics.
 
 ## Collision, landing, and refuelling (630–706)
 
@@ -294,11 +295,12 @@ Thirteen yellow post-mortem sentences. Line 1916 uses `RESTORE` then repeated
 
 ## Embedded machine-code helpers
 
-Two modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
+Five modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
 addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
+| [`src/dials.s`](../src/dials.s) | `$6500-$6862` | 25856 draw; 25859 update | Dashboard. In: fall speed + 128 at 25862, drift + 128 at 25863, fuel at 25864/25865. |
 | [`src/music.s`](../src/music.s) | `$6900-$6CFC` | 26880 install; 26883 uninstall | Three-voice IRQ title theme. `$6906/$6907` publishes its length in jiffies. |
 | [`src/sound.s`](../src/sound.s) | `$6D00-$7012` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
 | [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |

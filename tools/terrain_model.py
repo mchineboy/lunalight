@@ -48,7 +48,7 @@ def generate(table: bytes, level: int, lookup: bytes) -> Terrain:
         return rnd() * count // 256
 
     for _ in range(26):
-        column = scaled(33)
+        column = scaled(COLUMNS)
         value = rnd()
         code = 250 if value > 223 else 248
         result.stars[column + COLUMNS * (value & 7)] = (
@@ -159,7 +159,7 @@ def differences(
     """Cells of a live display that differ, as (kind, row, column, seen, wanted).
 
     Skips what other code draws over the ground: the status bar in row 24, the
-    attract banner in row 0 and the readouts from column 33 in the star rows.
+    attract banner in row 0 and the dashboard in rows 1-5 from column 28.
     """
     wrong = []
     for row in range(12, 24):
@@ -170,7 +170,7 @@ def differences(
             if seen != wanted:
                 wrong.append(("ground", row, column, seen, wanted))
     for row in range(1, 8):
-        for column in range(33):
+        for column in range(28 if row < 6 else COLUMNS):
             cell = row * COLUMNS + column
             seen = (screen[cell], colours[cell] & 15)
             wanted = terrain.stars.get(cell, (32, seen[1]))

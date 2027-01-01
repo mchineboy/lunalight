@@ -39,6 +39,7 @@ altered.
 | Terrain in machine code | 12,168-byte PRG | `$0801-$3786` | `$70FF` | 14,713 bytes |
 | Jingles and flight ambience | 12,207-byte PRG | `$0801-$37AD` | `$6CFF` | 13,650 bytes |
 | New title theme, jingles an octave lower | 12,207-byte PRG | `$0801-$37AD` | `$68FF` | 12,626 bytes |
+| Dashboard dials | 11,832-byte PRG | `$0801-$3636` | `$64FF` | 11,977 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -61,8 +62,8 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **12,626 bytes** before the music player.
-- The current code would overrun the old bank-0 sprite start by **2,354 bytes**;
+  retains **11,977 bytes** before the dials module.
+- The current code would overrun the old bank-0 sprite start by **1,979 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -786,6 +787,35 @@ The player grew to 1,021 bytes, so it moved from `$7600` to `$6900-$6CFC`, which
 one pass, so it now takes longer to appear. The bank-0 fallback keeps the old tune in
 `archived/music-bank0.s`, and its package is byte-identical to before.
 
+## Dashboard dials
+
+The owner asked for dials with the numbers underneath, and for the stars to run on into
+the dashboard. `src/dials.s` (`$6500-$6862`) draws three, in rows 1-5 of columns 28-39.
+
+- Each dial has twelve characters of its own (codes 64-99), and the needle is inverted
+  into their pixels. A needle has 25 positions and moves at most three in one loop.
+- `VEL` is one position for each unit up to 6, where landings are decided, and coarser
+  above. `HOR` is zero at the top and coarser past 4. `FUEL` is linear.
+- The number colours keep the old limits. `HORZ` became `HOR`, because three names
+  have to fit in twelve columns with gaps.
+- Stars may now fall in any column. The dashboard covers those behind it.
+- The command module turns back at X 216 instead of 240, clear of the first dial.
+
+**Pace.** BASIC printed the old readings with six long `PRINT` lines, and that took over a
+third of the flight loop. Without it the loop ran in 68,000 cycles instead of 110,000, which
+would have sped up gravity by 60 percent. The update therefore waits on CIA 2 timer A
+until it has used the same time. Cycles per loop, measured in VICE:
+
+| | Printed | Dials |
+| --- | --- | --- |
+| Falling, no thrust | 129,933 | 129,772 |
+| Thrusting | 122,007 | 123,174 |
+
+`flight.dials_agree_with_their_numbers` reads the needles back from the pixels and
+requires each to be whole and to point at the number beneath it. 132 canonical and 135
+capacity checks pass, with the motion oracle 6 of 6 on both, and the MOSpeed build flies
+its demo.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -815,7 +845,7 @@ lines 1908/1912/1918, so `FRETOP` descends monotonically.
 
 BASIC's own collector cannot rescue this. It only triggers when `FRETOP` meets
 `STREND`, which is `$37DD` — below the RNG buffer, the RNG code and the music
-player (now `$6900-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
+player (modules now fill `$6500-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
 matrix, 6,144 bytes down, long before any automatic collection.
 
 Measured on an unattended attract run of the pre-fix canonical PRG, sampling
@@ -946,9 +976,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$37AD` | 12,205 loaded code bytes (12,207-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$37AE-$3DAD` | 1,536 |
-| `0xAA` filler through the ceiling | `$3DAE-$68FF` | 11,090 |
+| Canonical code | `$0801-$3636` | 11,830 loaded code bytes (11,832-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$3637-$3C36` | 1,536 |
+| `0xAA` filler through the ceiling | `$3C37-$64FF` | 10,441 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -962,8 +992,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 11,090 bytes of contiguous filler plus the reserve above the
-code, well clear of the music player at `$6900`. The title's separate character
+still demonstrates 10,441 bytes of contiguous filler plus the reserve above the
+code, well clear of the dials module at `$6500`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.

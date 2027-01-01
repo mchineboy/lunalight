@@ -35,6 +35,7 @@ Section map of the canonical BASIC source:
 | [`src/lunalight.bas`](src/lunalight.bas) | **Canonical** promoted bank-2 feature build (formerly `src/lunalight-bank2.bas`, now folded in so only one canonical source exists) |
 | [`src/sound.s`](src/sound.s) | Level-up and crash jingles and the quiet flight ambience, at `$6D00-$7012`; canonical package only |
 | [`src/terrain.s`](src/terrain.s) | Terrain generator and painter at `$7100-$7577`: draws a level in about 0.07 seconds; canonical package only |
+| [`src/dials.s`](src/dials.s) | Dashboard: fall-speed, fuel and drift dials with their numbers, at `$6500-$6862`; canonical package only |
 | [`src/music.s`](src/music.s) | Three-voice IRQ title theme at `$6900-$6CFC`; canonical package only |
 | [`archived/music-bank0.s`](archived/music-bank0.s) | The earlier title tune, linked at `$4200` for the bank-0 fallback, whose BASIC is frozen |
 | [`src/rng.s`](src/rng.s) | TOD-entropy collector and PRNG table at `$7800-$7FFF`; **used** by the canonical package for terrain generation |
@@ -83,6 +84,7 @@ Added by the promotion (all verified, see below):
 | Command module | A cosmetic spacecraft holding station in the sky, patched into spare slot 244 (`$BD00`) and drawn on sprite 7, light grey, at Y 55. Sprite 7 is otherwise explosion-only, so line 1212 re-establishes its pointer, colour, position and enable bit after every round. It steps 8 pixels right per round and wraps at X 240, which reads as orbital motion without costing anything in the flight loop |
 | Joystick | Port 2 (`PEEK(56320)`) for rotate and thrust, with the original keyboard controls kept as a fallback |
 | Crash post-mortem | Exactly one line per crash. An RNG-table coin flip picks either a cause line derived from the crash state (tilt, sideways, velocity, off-pad) or one of 13 `DATA` consequence lines, rotated by `PEEK(162)` |
+| Dashboard | Three dials at the top right show fall speed, fuel and drift, each with its number underneath. Needles move by themselves as pixels in the character set, so the dashboard uses no sprites. The green band on the `VEL` dial is a speed a landing survives; `HOR` reads zero at the top. Stars run across the whole sky behind it |
 | Attract mode | One title-song loop of idle (32 s, read from the player's published loop length) starts a float autopilot demo; any key or joystick input defers it. The demo never writes the high score. Each flight uses the normal `ep`/`hp` spawn and momentum sequence and selects a random pad without immediately repeating one. It dives toward a point 80 pixels beside the pad, pulls up across to it in a J-hook, falls, and finishes with one continuous late burn. The first three approaches aim at the centre for the bonus; every fourth deliberately aims just outside the left edge and crashes, demonstrating failure at an exact 25% cadence. It diverts to the refuel pad below 600 fuel |
 
 The original sprite payload, the physics constants, the oracle tolerances and the
@@ -188,7 +190,7 @@ declares `.NOTPARALLEL`; do not run them with `make -j`.
 
 MOSpeed compiles the canonical source with the same music, RNG and rebased
 bank-2 sprite assets as the original-Blitz package. Its program ends at
-`$5816`, below the music player, so packaging appends the assets in ascending order
+`$565C`, below the dials module, so packaging appends the assets in ascending order
 just as the canonical build does. MOSpeed remains an alternate compiler and does not replace the
 original-Blitz shipping artifact.
 
@@ -229,8 +231,9 @@ CPU-side load image, single `,8,1` load:
 
 | Range | Contents |
 | --- | --- |
-| `$0801`–`$37AD` | Blitz machine code (12,207-byte PRG; 12,205 loaded code bytes) |
-| `$37AE`–`$68FF` | Free: BASIC/Blitz variables and arrays grow up from here; 12,626 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 11,090-byte filler |
+| `$0801`–`$3636` | Blitz machine code (11,832-byte PRG; 11,830 loaded code bytes) |
+| `$3637`–`$64FF` | Free: BASIC/Blitz variables and arrays grow up from here; 11,977 bytes of headroom to the dials module. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 10,441-byte filler |
+| `$6500`–`$6862` | Dashboard dials |
 | `$6900`–`$6CFC` | Three-voice title theme (loop length published at `$6906/$6907`); 3 bytes of slack before the sound module |
 | `$6D00`–`$7012` | In-flight jingles and ambience |
 | `$7100`–`$7577` | Terrain generator and painter; 136 bytes of slack after it |
@@ -239,7 +242,7 @@ CPU-side load image, single `,8,1` load:
 | `$7C00`–`$7FFF` | 1024-byte PRNG table BASIC PEEKs |
 | `$8000`–`$83FF` | Free, and visible to the VIC: room for 16 sprite shapes (pointers 0-15) |
 | `$8400`–`$87FF` | Screen matrix and sprite pointers, also seen by the VIC below |
-| `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus logo, star and lunar glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
+| `$8800`–`$8FFF` | RAM character set for title and flight: ROM-copy base plus logo, star, lunar and dial glyphs, with the terrain lookup table at `$8F40`–`$8F7F` |
 | `$9FFF` downward | The BASIC string heap (`MEMSIZ $A000`), on the title as well as in flight. The screen matrix and the character page both lie in its descent path and `STREND` is too low for BASIC to collect on its own, so line 840 forces one collection per round with `gc=fre(.)`. `MEMSIZ` is never lowered to `$8800`: that puts the heap's top byte at `$87FF`, on top of the sprite pointers |
 | `$AE7C`–`$C073` | Sprite shapes, rebased from `$2E7C`; flag in slot 243, command module in slot 244, flag pennant field in slot 245, LEM fills in 246-250 and landing dust in 251 |
 

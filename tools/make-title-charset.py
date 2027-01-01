@@ -10,6 +10,9 @@ dithered from one continuous brightness curve, so the surface fades with depth
 even though each character cell can hold only one colour: the pixel density in a
 cell compensates for the luminance of the grey it is painted in.
 
+Codes 64-99 are three identical dial faces for src/dials.s, which also draws the
+needles into them. The game never prints those graphics characters.
+
 Codes 192-239 (reversed graphics, which the game never prints) hold:
 
     192-219  rock body, four variants for each of the depths 1-7
@@ -135,6 +138,42 @@ GLYPHS[TRUSS + 2] = glyph([
     "########", "#######.", "##..##..", "##..##..",
     "#####...", "#####...", "####....", "####....",
 ])
+
+# One dial, four cells by three. The module expects twelve codes a dial, running down
+# each column, and finds needle pixels from the middle of this face.
+DIAL = 64
+DIAL_FACE = (
+    "................................",
+    "...........##########...........",
+    ".........###...##...###.........",
+    ".......###.....##.....###.......",
+    "......##.#............#.##......",
+    ".....##...#..........#...##.....",
+    "....##....................##....",
+    "...##......................##...",
+    "...#........................#...",
+    "..####....................####..",
+    "..#..........................#..",
+    "..#..........................#..",
+    ".##..........................##.",
+    ".##..........................##.",
+    ".#............####............#.",
+    ".#.##.........####.........##.#.",
+    ".#............####............#.",
+    ".##..........................##.",
+    ".##..........................##.",
+    "..#..........................#..",
+    "..#..........................#..",
+    "..####....................####..",
+    "...#........................#...",
+    "...#........................#...",
+)
+for dial in range(3):
+    for cell in range(12):
+        left, top = cell // 3 * 8, cell % 3 * 8
+        GLYPHS[DIAL + dial * 12 + cell] = glyph(
+            [row[left:left + 8] for row in DIAL_FACE[top:top + 8]]
+        )
 
 WHITE, DARK_GREY, MID_GREY, LIGHT_GREY = 1, 11, 12, 15
 # Approximate VIC-II luminance on a 0-255 scale.

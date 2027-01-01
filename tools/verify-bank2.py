@@ -26,7 +26,7 @@ import terrain_model
 from vice_monitor import ViceMonitor, finish_position_update
 
 TITLE_NEEDLES = ("press f7 to start",)
-FLIGHT_NEEDLES = ("vel", "fuel", "horz")
+FLIGHT_NEEDLES = ("vel", "fuel", "hor")
 ATTRACT_NEEDLE = "attract"
 F7 = b"\x88"
 F1 = b"\x85"
@@ -46,7 +46,13 @@ TERRAIN_TILES = frozenset(range(192, 232)) | {251}
 # top edge is in character row 8, so stars are only safe in rows 0-7.
 STAR_TILES = frozenset((248, 250))
 STAR_LAST_ROW = 7
-HUD_FIRST_COLUMN = 33
+# src/dials.s draws the dashboard over whatever stars fall behind it. Each dial has
+# twelve glyphs of its own, and the needle is inverted into them.
+DASHBOARD = [(row, column) for row in range(1, 6) for column in range(28, 40)]
+DIAL_CODE = 64
+DIAL_BYTES = 96
+READING_ROW = 4
+READING_COLUMNS = {"vel": (28, 31), "fuel": (32, 36), "hor": (37, 40)}
 PAD_SURFACE_TILE = 100
 PAD_BODY_COLOR = 5
 PAD_EDGE_COLOR = 7
@@ -68,6 +74,7 @@ SOUND_EVENT = SOUND_START + 13
 LEVEL_UP_NOTES = 5
 CRASH_NOTES = 10
 TERRAIN_START = 0x7100
+DIALS_START = 0x6500
 MUSIC_START = 0x6900
 MUSIC_END = 0x6D00
 RNG_START = 0x7800
@@ -81,16 +88,18 @@ MODULE_CALLS = {
     f":sys{SOUND_START}:gosub990",
     40: f"rb={RNG_TABLE}:",
     1072: f"sl=peek({MUSIC_START + 6})+peek({MUSIC_START + 7})*256",
+    600: f"poke{DIALS_START + 6},fv+128:poke{DIALS_START + 7},hm+128:fv=int(fe/256)"
+    f":poke{DIALS_START + 9},fv:poke{DIALS_START + 8},fe-fv*256:sys{DIALS_START + 3}",
     770: f"ifcrthensys{SOUND_START + 9}:gosub1900",
     982: f"ck=peek({SOUND_PLAYING})",
     1100: f"iflv>1thensys{SOUND_START + 6}",
     1103: f"sys{RNG_START + 3}:poke{TERRAIN_START + 3},lv+(lv>255)*(lv-255)"
-    f":sys{TERRAIN_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
+    f":sys{TERRAIN_START}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
     1110: f"hh=peek({TERRAIN_START + 5}+i):cs=peek({TERRAIN_START + 10}+i)",
 }
 MODULE_ENTRIES = {
     SOUND_START, SOUND_START + 3, SOUND_START + 6, SOUND_START + 9,
-    TERRAIN_START, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+    TERRAIN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
 }
 TITLE_D018 = 0x12
 FLIGHT_D018 = 0x12
@@ -460,19 +469,21 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             f"covers {layout['rng']}",
         )
     if args.music_prg is not None:
+        dials_addr, dials = load_prg(args.dials_prg)
+        layout["dials"] = hexrange(dials_addr, len(dials))
         music_addr, music = load_prg(args.music_prg)
         layout["music"] = hexrange(music_addr, len(music))
         terrain_addr, terrain = load_prg(args.terrain_prg)
         layout["terrain"] = hexrange(terrain_addr, len(terrain))
         sound_addr, sound = load_prg(args.sound_prg)
         layout["sound"] = hexrange(sound_addr, len(sound))
-        layout["code_growth_ceiling"] = f"${music_addr - 1:04X}"
-        layout["code_headroom_bytes"] = music_addr - 1 - code_end
+        layout["code_growth_ceiling"] = f"${dials_addr - 1:04X}"
+        layout["code_headroom_bytes"] = dials_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            music_addr - 1 > original_addr,
-            f"ceiling ${music_addr - 1:04X} (music start - 1), old sprite start "
+            dials_addr - 1 > original_addr,
+            f"ceiling ${dials_addr - 1:04X} (dials start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -480,14 +491,15 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < music_addr == MUSIC_START
+                code_end < dials_addr == DIALS_START
+                and dials_addr + len(dials) - 1 < music_addr == MUSIC_START
                 and music_addr + len(music) - 1 < sound_addr == SOUND_START
                 and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
                 and terrain_addr + len(terrain) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
+                f"code end ${code_end:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
+                "code, dials $6500, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
             )
     if args.filler is not None:
         start, end, value = args.filler
@@ -558,7 +570,7 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         "static.basic_calls_match_module_addresses",
         not calls_differ and not stray_calls,
         {"differing_lines": calls_differ, "unknown_sys_targets": stray_calls},
-        f"sound at ${SOUND_START:04X}, terrain at ${TERRAIN_START:04X}, music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
+        f"dials at ${DIALS_START:04X}, sound at ${SOUND_START:04X}, terrain at ${TERRAIN_START:04X}, music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
         f"${RNG_TABLE:04X}, and no SYS to any other address",
     )
 
@@ -1686,14 +1698,14 @@ def check_flight(session: Session, report: Report) -> None:
     report.check(
         "flight.stars_clear_of_collision_rows_and_hud",
         len(stars) >= 10
-        and all(r <= STAR_LAST_ROW and c < HUD_FIRST_COLUMN for r, c in stars),
+        and all(r <= STAR_LAST_ROW and (r, c) not in DASHBOARD for r, c in stars),
         {
             "stars": len(stars),
             "lowest_row": max((r for r, _ in stars), default=None),
-            "rightmost_column": max((c for _, c in stars), default=None),
+            "on_the_dashboard": [cell for cell in stars if cell in DASHBOARD],
         },
-        f"at least 10 stars, none below row {STAR_LAST_ROW} or right of column "
-        f"{HUD_FIRST_COLUMN - 1}",
+        f"at least 10 stars, none below row {STAR_LAST_ROW} or on the "
+        "dashboard",
     )
     if session.args.title_charset is not None:
         charset_addr, charset = load_prg(session.args.title_charset)
@@ -1702,11 +1714,12 @@ def check_flight(session: Session, report: Report) -> None:
         )
         report.check(
             "flight.glyph_page_intact",
-            resident == charset,
-            f"{sum(1 for a, b in zip(resident, charset) if a != b)} byte(s) differ",
+            not glyph_page_changes(resident, charset),
+            glyph_page_changes(resident, charset)[:8],
             f"${charset_addr:04X}-${charset_addr + len(charset) - 1:04X} identical "
-            f"to {session.args.title_charset.name}",
+            f"to {session.args.title_charset.name}, apart from the dial faces",
         )
+        check_dials(session, report, charset_addr, charset)
 
     # The reference model rebuilds the ground from the same random bytes and level.
     if session.args.title_charset is not None:
@@ -1781,6 +1794,84 @@ def check_flight(session: Session, report: Report) -> None:
     check_rendered_pixels(session, report, "flight")
     session.snapshot("flight")
     report.facts["flight_screen"] = [line for line in screen if line.strip()]
+
+
+def glyph_page_changes(resident: bytes, charset: bytes) -> list[int]:
+    """Offsets that changed, leaving out the dial faces the needles are drawn in."""
+    dials = range(DIAL_CODE * 8, DIAL_CODE * 8 + 3 * DIAL_BYTES)
+    return [
+        offset
+        for offset, (seen, built) in enumerate(zip(resident, charset))
+        if seen != built and offset not in dials
+    ]
+
+
+def dial_positions(vel: int, fuel: int, hor: int) -> dict[str, int]:
+    """Needle position, 0-24 clockwise, that src/dials.s should show."""
+    size = abs(hor) if abs(hor) < 5 else min(12, (abs(hor) + 8) // 3)
+    return {
+        "vel": 0 if vel < 0 else vel if vel < 7 else min(24, (vel + 6) // 2),
+        "fuel": min(24, fuel // 40),
+        "hor": 12 - size if hor < 0 else 12 + size,
+    }
+
+
+def check_dials(
+    session: Session, report: Report, charset_addr: int, charset: bytes
+) -> None:
+    """Every needle must be one whole needle, at the number printed beneath it.
+
+    A needle moves at most three positions per flight loop, so let twelve loops pass
+    for the fuel needle to climb from its stop. Line 430 stores the lander's Y once a
+    loop, between two updates of the dials.
+    """
+    monitor = session.monitor
+    assert monitor is not None
+    for _ in range(12):
+        monitor.stop_on_store(0xD001)
+    resident = monitor.memory_paused(
+        charset_addr, charset_addr + len(charset) - 1, session.ram
+    )
+    screen = decode_screen(session.screen_codes())
+    _, dials = load_prg(session.args.dials_prg)
+    shapes = [dials[-13 * 12 :][start : start + 12] for start in range(0, 13 * 12, 12)]
+    drawn = {}
+    for dial, name in enumerate(READING_COLUMNS):
+        base = DIAL_CODE * 8 + dial * DIAL_BYTES
+        lit = {
+            (offset // 24 * 8 + bit, offset % 24)
+            for offset in range(DIAL_BYTES)
+            for bit in range(8)
+            if (resident[base + offset] ^ charset[base + offset]) >> (7 - bit) & 1
+        }
+        drawn[name] = next(
+            (
+                position
+                for position in range(25)
+                if lit
+                == {
+                    (
+                        15 - (pixel >> 4) if position < 13 else 16 + (pixel >> 4),
+                        (pixel & 15) + 5,
+                    )
+                    for pixel in shapes[min(position, 24 - position)]
+                    if pixel != 0xFF
+                }
+            ),
+            None,
+        )
+    readings = {
+        name: screen[READING_ROW][left:right].strip()
+        for name, (left, right) in READING_COLUMNS.items()
+    }
+    numbers = all(re.fullmatch(r"-?\d+", text) for text in readings.values())
+    wanted = dial_positions(*map(int, readings.values())) if numbers else None
+    report.check(
+        "flight.dials_agree_with_their_numbers",
+        numbers and drawn == wanted,
+        {"needles": drawn, "numbers": readings},
+        {"needles": wanted},
+    )
 
 
 def check_sprite_data(session: Session, report: Report) -> None:
@@ -1992,7 +2083,8 @@ def check_player_landing(args: argparse.Namespace, report: Report) -> None:
                 codes = session.screen_codes()
                 screen = decode_screen(codes)
                 speeds = [
-                    re.match(r"\s*(-?\d+)", screen[row][33:]) for row in (3, 7)
+                    re.match(r"\s*(-?\d+)", screen[READING_ROW][left:right])
+                    for left, right in (READING_COLUMNS["vel"], READING_COLUMNS["hor"])
                 ]
                 if y <= 28 or not all(speeds):
                     continue
@@ -2438,6 +2530,7 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="CPU-side RNG PRG expected at $7800-$7FFF",
     )
+    parser.add_argument("--dials-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
     parser.add_argument(
         "--sound-prg",

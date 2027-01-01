@@ -2,13 +2,13 @@
   20 sys27907:clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5)
   30 sys30720:sys26880:gosub1020:sys26883:sys27904:gosub990
-  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:rb=31744:rz=1
-  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20
+  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:poke53280,11:poke53281,0:rb=31744:rz=1
+  50 ep=250:hp=-20
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
   90 po=28:pp=ep:hm=hp
-  91 mx=mx+8:ifmx>240thenmx=104
+  91 mx=mx+8:ifmx>216thenmx=104
   92 pokev+14,mx
   95 ep=ep-23:ifep=20thenep=250
   100 hp=hp+4:ifhp>25thenhp=-25
@@ -53,24 +53,11 @@
   435 ifqthenpokev+12,pp:pokev+13,po
   460 ifpo<25thenpo=25
   480 ifpo>230thenhm=10:goto1320
-  500 ifm2<3thenprint"{grn}";:goto530
-  510 print"{yel}";
-  515 ifm2>5thenprint"{red}";
-  530 print"{home}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t1$
-  531 print"{home}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"int(m2);c$
+  500 fv=int(m2):iffv<-99thenfv=-99
   535 iffe<1thenfe=.
-  540 iffe>399thenprint"{grn}";:goto570
-  550 iffe<100thenprint"{red}";:goto570
-  560 print"{yel}";
-  570 print"{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t2$;
-  571 print"{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"fe;c$
-  580 ifhm>99thenhm=98:goto610
-  590 ifhm<-99thenhm=-98:goto610
-  600 ifhm=.thenprint"{grn}";:goto620
-  605 ifhm>-3thenifhm<3thenprint"{yel}";:goto620
-  610 print"{red}";
-  620 print"{home}{down}{down}{down}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t3$;
-  621 print"{home}{down}{down}{down}{down}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"hm;c$
+  580 ifhm>99thenhm=98
+  590 ifhm<-99thenhm=-98
+  600 poke25862,fv+128:poke25863,hm+128:fv=int(fe/256):poke25865,fv:poke25864,fe-fv*256:sys25859
   630 ifpeek(v+31)and1thenifpo>120goto640
   635 goto160
   640 ifhm>2goto1320
@@ -153,7 +140,7 @@
   1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
   1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
   1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
-  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:ri=peek(28932)+256*peek(28933):fz=.
+  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys25856:ri=peek(28932)+256*peek(28933):fz=.
   1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160
   1142 pw(i)=4:pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
