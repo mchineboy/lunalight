@@ -3,6 +3,11 @@
 Commodore 64 lunar lander by Steven Hardison and Tyler Hardison
 ([MIT License](LICENSE)).
 
+**[Download the latest release](https://github.com/mchineboy/lunalight/releases/latest)** · No build required
+
+- **VICE:** [Download the ready-to-play PRG](https://github.com/mchineboy/lunalight/releases/latest/download/lunalight-blitz-full.prg), autostart it in VICE and press **F7** to begin.
+- **Disk image:** [Download the D64](https://github.com/mchineboy/lunalight/releases/latest/download/lunalight-blitz.d64), mount it as drive 8, type `LOAD"*",8,1`, then `RUN`. Press **F7** at the title screen.
+
 **Watch on YouTube**
 
 - [How Lunalight evolved from 1985 to 2026](https://youtu.be/fSv5jpQ2jqM) (2:14) compares the original game with the updated version and shows all three landing outcomes.
