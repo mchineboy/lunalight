@@ -12,11 +12,11 @@
   92 pokev+14,mx
   95 ep=ep-23:ifep=20thenep=250
   100 hp=hp+4:ifhp>25thenhp=-25
-  110 e2=.:pokev+39,0:pokev+40,0:pokev+16,fm
+  110 e2=.:up=.:ct=25:pokev+39,0:pokev+40,0:pokev+16,fm
   112 ifamthenifpp>255thene2=1:pp=pp-256:pokev+16,fh
   120 ifn2>47+df/8thenn2=37+df/8
   130 p=187:f=246:q=8:m2=n2:n2=n2+4:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+17,peek(v+17)or16
-  135 poke26736,df:poke26737,.:pokev+39,12:pokev+40,0:pokev+45,8:gosub1500
+  135 poke26736,df+cg:poke26737,.:pokev+39,12:pokev+40,0:pokev+45,8:gosub1500
   160 getz$:jv=peek(56320):ifamthen1950
   165 ifz$<>""thengosub1980
   168 if(jvand15)=15then190
@@ -51,15 +51,16 @@
   420 ife2thenifpp>87thene2=.:pp=pp-87:pokev+16,fm
   430 pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po
   435 ifqthenpokev+12,pp:pokev+13,po
-  460 ifpo<25thenpo=25
+  460 ifpo<ctthen3100
   480 ifpo>230thenhm=10:goto1320
   500 fv=int(m2):iffv<-99thenfv=-99
   535 fe=fe-peek(26737):iffe<1thenfe=.
   580 ifhm>99thenhm=98
   590 ifhm<-99thenhm=-98
   600 poke25862,fv+128:poke25863,hm+128:fv=int(fe/256):poke25865,fv:poke25864,fe-fv*256:sys25859
-  630 ifpeek(v+31)and1thenifpo>120goto640
+  630 ifpeek(v+31)and1thenifpo>120goto639
   635 goto160
+  639 ifupthen3000
   640 ifhm>2goto1320
   641 ifhm<-2goto1320
   642 ifp<>187goto1320
@@ -99,9 +100,10 @@
   795 ifnfgoto982
   829 rem a landing earns the next level and new ground; a crash retries this one
   830 sys22531:iflz=.then833
-  831 lv=lv+1:df=df+6:ifdf>250thendf=250
-  832 gosub1100:pokev+16,fm:pokev+21,188:gosub1500
+  831 df=df+6:ifdf>250thendf=250
+  832 goto3200
   833 iflz=.thendf=df-3:ifdf<4*lv-4thendf=4*lv-4:ifdf>250thendf=250
+  834 ifupthenfe=1000:rem lost on the way up: the next lander brings its own tank
   835 ifamthengosub1920
   836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
   837 pokev+1,28:pokev+3,28:pokev+13,28
@@ -112,7 +114,7 @@
   960 sys22531:sys27907:sys25088
   965 getz$:ifz$<>"{f7}"thenifpeek(25094)then965
   967 sys25091:ifz$<>"{f7}"thengoto20
-  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:df=.:n2=25:lv=1:gosub986:gosub1100:goto840
+  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:df=.:n2=25:lv=1:om=.:sv=.:gosub986:gosub1100:goto840
   982 ck=peek(27916):print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
   984 ifnfgoto960
@@ -134,8 +136,8 @@
   1086 tt=ti-t0:iftt<.thentt=tt+5184000
   1088 iftt>=slthenam=1:return
   1090 goto1080
-  1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
-  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys31264:sys25856:ri=peek(28932)+256*peek(28933):fz=.
+  1100 gosub3300:print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
+  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys37891:sys25856:ri=peek(28932)+256*peek(28933):fz=.
   1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160
   1142 pw(i)=4:pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
@@ -236,3 +238,56 @@
   2124 data"your crater needs its own postcode"
   2126 data"mission control muted your channel"
   2130 data"your flight recorder just resigned"
+ 2999 rem lifting off: the legs leave the pad, or come back down on it
+ 3000 ifpo<lo-6goto1320
+ 3002 ifm2<.goto160
+ 3004 ifm2>5orabs(hm)>2orp<>187orabs(pp-lx)>8goto1320
+ 3006 goto3250
+ 3099 rem near the top: line 460 comes here, for the clamp and for docking
+ 3100 ifpo<25thenpo=25
+ 3102 ifup=.then480
+ 3104 dx=abs(pp+256*e2-mx):ifdx>20then480
+ 3106 ifdx<13thenifabs(m2)<=5thenifabs(hm)<=2thenifp=187then3120
+ 3108 ifpo<70goto1320
+ 3110 goto480
+ 3119 rem docked
+ 3120 up=.:pp=mx:po=69:e2=.:pokev+16,fm:pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po
+ 3122 pokes+4,128:pokev+21,191:sys27910:sv=sv+1:fe=1000
+ 3124 tp=500+50*lv:pt=pt+tp:gosub1500:a$="{cyn}docked   "+str$(tp)+" points":gosub982
+ 3126 iflv=18then3600
+ 3128 a$="{lgrn}crew safe"+str$(sv)+"   tank full":gosub982
+ 3130 goto3290
+ 3199 rem after a landing: the right pad, the beacon, the way back up
+ 3200 tg=peek(37901):iftg=.ortg=lzthen3210
+ 3204 a$="{yel}good landing, but not the right pad":gosub982:goto835
+ 3210 ifmi=3ormi=6thensys37894:a$="{yel}beacon lit":gosub982
+ 3212 iflv=16thenfe=1000:a$="{lgrn}fuel tanks full":gosub982
+ 3220 ifmi<4ormi>5thenifmi<>6orlv<18then3290
+ 3230 a$="{lgrn}crew aboard":iflv=18thena$="{lgrn}now come home"
+ 3231 iffe<500thenfe=500:a$=a$+" - spare fuel"
+ 3232 gosub982:lo=po:lx=pp:tp=.:bs=.:fu=fe:gc=fre(.)
+ 3250 up=1:ct=76:po=lo:pp=lx:m2=.:hm=.:p=187:f=246:q=.
+ 3252 pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+45,8
+ 3254 pokes+4,128:pokev+21,191:a$="{cyn}fire to lift off":gosub987
+ 3256 poke679,1:sys30732:if(peek(56320)and16)thenifpeek(653)=.then3256
+ 3258 gosub986:goto160
+ 3289 rem the next level
+ 3290 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500:goto835
+ 3299 rem which mission this level belongs to, and its card when it begins
+ 3300 mi=.:cg=.:ifam=.theniflv<19thenmi=int((lv+2)/3)
+ 3302 poke37900,mi:ifmi=2thencg=12
+ 3304 ifmi=.ormi=omthenreturn
+ 3306 om=mi:fe=1000:ifmi>1thennm=nm+1:ifnm>4thennm=4
+ 3310 print"{clr}":pokev+21,0:sys37888:fori=1to50
+ 3312 poke679,8:sys30732:getz$:ifz$<>""or(peek(56320)and16)=.theni=50
+ 3314 next:return
+ 3599 rem the ending: the title picture, six beacons and the way home
+ 3600 sys27907:pokev+21,0:print"{clr}":sys32768:sys26880:print"{clr}":poke53281,0:sys32771
+ 3602 poke214,19:print:printtab(7)"{yel}the moon is lit. come home."
+ 3604 poke214,20:print:printtab(7)"{lgrn}crew safe 6   score"pt
+ 3606 poke214,21:print:printtab(8)"{lblu}press {rvon}f7{rvof} to fly on"
+ 3610 sys37897:sys32774:sys26883:sys27904:gosub990
+ 3612 pokev+21,0:poke53272,18:poke53280,11:poke53281,0:gosub3620
+ 3614 sv=6:goto3290
+ 3620 pokev+39,12:pokev+40,0:pokev+41,1:pokev+42,6:poke34810,253:poke34811,254:pokev+28,.
+ 3622 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60:return

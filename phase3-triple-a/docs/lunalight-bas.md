@@ -170,7 +170,7 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
 | 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. Line 791 stores the high score at `$7710-$7712`, out of reach of `CLR`. An attract game-over goes back to line 20. |
-| 829–831 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, and restore the flag/module sprites and status bar. A crash skips this and retries the same ground. |
+| 829–833 | After a landing (`lz` set), raise the difficulty and let line 3200 decide what comes next. A crash skips this, eases the difficulty and retries the same ground; after a crash on the way up (line 834) with a full tank. |
 | 835 | In attract mode, choose the next demo target. |
 | 836–837 | Park the lander, fill and exhaust at Y 28. Line 235 enables them before line 430 has moved them to the new spawn, so a stale position would flash on the terrain. |
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
@@ -188,7 +188,7 @@ next round with garbage shapes.
 | --- | --- |
 | 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
 | 960–967 | After a player's game over, swap the flight sound for the funeral march (`SYS 25088`) and wait until it ends or `F7` is pressed. If it ends, go back to line 20 and the title. |
-| 970 | `F7`: restart the flight sound, reset game counters, clear the old message, return to level 1 and difficulty 0, rebuild terrain, and continue. |
+| 970 | `F7`: restart the flight sound, reset game counters (and the mission, `om`, and the crew, `sv`), clear the old message, return to level 1 and difficulty 0, rebuild terrain, and continue. |
 | 982–986 | Centre a message on row 8, type one character at a time with SID clicks (silently while a jingle plays: `ck`), wait 153 jiffies, then erase its full 40-column row. The game-over message skips the wait and goes to line 960. |
 | 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1160 erases it. |
 | 990–1010 | Make the short click on voice 1 only, then wait, 4 jiffies in all. When `ck` is set, just wait. |
@@ -294,9 +294,24 @@ Thirteen yellow post-mortem sentences. Line 1916 uses `RESTORE` then repeated
 `READ` operations to select one. If lines are added or removed, the wrap in line
 1914 (`cn>12`) must change too.
 
+## Missions and the ending (2999–3622)
+
+The rules are in [`missions.md`](missions.md). None of this runs in the demo, where `mi` stays 0.
+
+| Lines | What happens |
+| --- | --- |
+| 3000–3006 | The lander touched something while lifting off (`up`, from line 639). Climbing within 6 pixels of the pad it is ignored, a soft fall back onto the pad starts the lift-off again, and anything else is a crash. |
+| 3100–3110 | Line 460 comes here near the top, above `ct`: 25 normally, 76 during a lift-off. Clamp `po`, then test for docking against the module's X, `mx`. |
+| 3120–3130 | Docked: snap under the module, play the jingle, score 500 + 50 a level, fill the tank and go to the next level, or from level 18 to the ending. |
+| 3200–3232 | After a landing: the wrong pad repeats the level; missions 3 and 6 light a beacon (`SYS 37894`); landing on level 16 fills the tank; missions 4, 5 and level 18 go on to the lift-off with at least 500 units of fuel. |
+| 3250–3258 | Put the lander back on its pad, wait for fire, and enter the flight loop at 160. |
+| 3290 | The next level: new ground and the status bar. |
+| 3300–3314 | Called by line 1100. Work out the mission (`mi`) and the weight of its cargo (`cg`); when a mission begins, fill the tank, add a lander and show its card until fire, a key or about 7 seconds. |
+| 3600–3622 | The ending: title picture and music with other text, then `SYS 37897` until F7 or fire. Afterwards set up the flight screen again and go on at level 19. |
+
 ## Embedded machine-code helpers
 
-Nine modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
+Ten modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
 addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
@@ -311,6 +326,7 @@ addresses to call their fixed entry points.
 | [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
 | [`src/cavern.s`](../src/cavern.s) | `$7A20-$7BE3`, `$7580-$75E7` | 31264 add the cavern | Rock roof over the refuelling pad from level 6. Out: the row of the roof at 30082, 0 for none. Also the low-fuel alarm, which the sound module calls. |
 | [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
+| [`src/mission.s`](../src/mission.s) | `$9400-$9B59` | 37888 card; 37891 ground; 37894 sunrise; 37897 ending | Mission screens, night and the marked pad. In: mission at 37900, 0 for none. Out: marked pad at 37901, 0 for none. |
 | [`src/title.s`](../src/title.s) | `$8000-$83FD`, `$C080-$CFDA` | 32768 unpack; 32771 show; 32774 stop | Title picture, split screen, sprites, logo light and scroller. |
 
 The `wait` call reads its delay count from address 679. For example,
@@ -333,6 +349,8 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `nm` / `nf` / `cr` | LEMs remaining, game-over flag, crash-resolution flag. |
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
+| `mi` / `om` / `cg` / `tg` | Mission 0-6, the one whose card was shown last, cargo weight, marked pad. |
+| `up` / `ct` / `lo` / `lx` / `sv` | Lifting off, the height at which line 460 leaves the loop, the pad's Y and X, crew saved. |
 | `rb` / `ri` | RNG-table base `$7C00` and next-byte index. |
 | `df` | Difficulty, 0-250: 0 at level 1, 6 more for a landing, 3 less for a crash but at least `4*lv-4`. |
 

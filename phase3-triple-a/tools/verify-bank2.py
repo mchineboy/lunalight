@@ -104,6 +104,11 @@ MUSIC_END = 0x6D00
 # The title song, at the bottom of BASIC's string space: src/music.s, segment SONG.
 SONG_START = 0x9000
 SONG_END = 0x93FF
+# Missions and the ending, src/mission.s, behind the song: also in string space.
+MISSION_START = 0x9400
+MISSION_END = 0x9BFF
+MISSION_NUMBER = MISSION_START + 12
+MISSION_TARGET = MISSION_START + 13
 RNG_START = 0x7800
 # src/title.s owns the title's interrupt and hands the music its turns. Behind its
 # three entry points it keeps the vector it replaced and its packed streams.
@@ -125,7 +130,13 @@ MODULE_CALLS = {
     50: f"hs=peek({SAVED_HIGH_SCORE})",
     725: f"poke{EVA_MODE},sk:sys{EVA_START}",
     830: f"sys{EVA_START + 3}:iflz=.then833",
-    135: f"poke{STRESS},df:poke{BURNED},.:",
+    135: f"poke{STRESS},df+cg:poke{BURNED},.:",
+    3200: f"tg=peek({MISSION_TARGET})",
+    3210: f"sys{MISSION_START + 6}",
+    3302: f"poke{MISSION_NUMBER},mi",
+    3310: f"sys{MISSION_START}",
+    3600: f"sys{SOUND_START + 3}:pokev+21,0:print\"{{clr}}\":sys{TITLE_START}:sys{MUSIC_START}",
+    3610: f"sys{MISSION_START + 9}:sys{TITLE_START + 6}:sys{MUSIC_START + 3}:sys{SOUND_START}",
     535: f"fe=fe-peek({BURNED}):iffe<1thenfe=.",
     645: "gosub1330",
     1330: f"fe=fe-peek({BURNED}):poke{BURNED},.:iffe<1thenfe=.",
@@ -147,7 +158,7 @@ MODULE_CALLS = {
     982: f"ck=peek({SOUND_PLAYING})",
     1100: f"iflv>1thensys{SOUND_START + 6}",
     1103: f"sys{RNG_START + 3}:poke{TERRAIN_START + 3},lv+(lv>255)*(lv-255)"
-    f":sys{TERRAIN_START}:sys{CAVERN_START}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
+    f":sys{MISSION_START + 3}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
     1110: f"hh=peek({TERRAIN_START + 5}+i):cs=peek({TERRAIN_START + 10}+i)",
 }
 MODULE_ENTRIES = {
@@ -155,7 +166,8 @@ MODULE_ENTRIES = {
     TITLE_START, TITLE_START + 3, TITLE_START + 6,
     DIRGE_START, DIRGE_START + 3, SOUND_START + 14, BOOM_START,
     EVA_START, EVA_START + 3,
-    TERRAIN_START, CAVERN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+    MISSION_START, MISSION_START + 3, MISSION_START + 6, MISSION_START + 9,
+    DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
 }
 TITLE_D018 = 0x12
 FLIGHT_D018 = 0x12
@@ -554,6 +566,19 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             f"${SONG_START:04X}-${SONG_END:04X}, behind the character set",
         )
 
+    if args.mission_prg is not None:
+        mission_addr, missions = load_prg(args.mission_prg)
+        layout["missions"] = hexrange(mission_addr, len(missions))
+        offset = mission_addr - full_addr
+        report.check(
+            "static.missions_embedded",
+            mission_addr == MISSION_START
+            and mission_addr + len(missions) - 1 <= MISSION_END
+            and full[offset : offset + len(missions)] == missions,
+            layout["missions"],
+            f"${MISSION_START:04X}-${MISSION_END:04X}, behind the song",
+        )
+
     if args.music_prg is not None:
         eva_addr, eva = load_prg(args.eva_prg)
         layout["eva"] = hexrange(eva_addr, len(eva))
@@ -853,10 +878,11 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
     )
 
     progression = {
-        831: "lv=lv+1:df=df+6",
-        832: "gosub1100:pokev+16,fm:pokev+21,188",
+        831: "df=df+6",
+        832: "goto3200",
+        3290: "lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188",
         837: "pokev+1,28:pokev+3,28:pokev+13,28",
-        970: "lv=1:gosub986:gosub1100:goto840",
+        970: "lv=1:om=.:sv=.:gosub986:gosub1100:goto840",
         1100: "a$=\"{lgrn}level\"+str$(lv):gosub987",
         1103: "poke28931,lv+(lv>255)*(lv-255)",
         1110: "pw(i)=.:rf(i)=.:ifhh=.then1160",
@@ -1579,10 +1605,10 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         # the player before an automatic collection ever triggered. Line 840
         # therefore forces one collection per round. Seed FRETOP next to the
         # screen and require the demo to haul it back.
-        # The title song is at $9000-$93FF, above the character page flight draws
-        # from, so the seed sits just above the song: any lower and the harness
+        # The title song and the missions are at $9000-$9BFF, above the character page
+        # flight draws from, so the seed sits just above them: any lower and the harness
         # itself would overwrite it.
-        heap_seed = SONG_END + 0x0101
+        heap_seed = MISSION_END + 0x0101
         zp = monitor.memory_paused(0x33, 0x38)
         memsiz = zp[4] | zp[5] << 8
         monitor.set_memory(0x33, bytes((heap_seed & 0xFF, heap_seed >> 8)))
@@ -1755,9 +1781,9 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         )
         report.check(
             "strings.heap_clear_of_title_song",
-            heap_low > SONG_END,
-            f"lowest FRETOP ${heap_low:04X}, song ${SONG_START:04X}-${SONG_END:04X}",
-            "string allocations never descend into the title song",
+            heap_low > MISSION_END,
+            f"lowest FRETOP ${heap_low:04X}, song and missions ${SONG_START:04X}-${MISSION_END:04X}",
+            "string allocations never descend into the title song or the missions",
         )
         report.check(
             "attract.final_input_exit_returns_to_title",
@@ -2806,7 +2832,7 @@ def difficulty_logic(variant: dict[int, str], report: Report) -> None:
     lines = {
         60: "df=.:",
         120: "ifn2>47+df/8thenn2=37+df/8",
-        831: "lv=lv+1:df=df+6:ifdf>250thendf=250",
+        831: "df=df+6:ifdf>250thendf=250",
         833: "iflz=.thendf=df-3:ifdf<4*lv-4thendf=4*lv-4:ifdf>250thendf=250",
         970: "df=.:",
     }
@@ -2916,9 +2942,11 @@ def fly_into_cavern(
             ahead = (pad_x + 4 if inside else beside) - x
             limit, share = (3, 3) if inside or y > 110 else (12, 5)
             wanted = 0
-            if abs(ahead) > 1:
+            if abs(ahead) > (4 if pad_y - y < 16 else 1):
                 wanted = max(-limit, min(limit, int(ahead / share) or (1 if ahead > 0 else -1)))
             change = wanted - drift
+            if pad_y - y < 6 and abs(drift) < 2:
+                change = 0  # stay upright for the touch
             attitude = 188 if change > 0 else 194 if change < 0 else 187
             pointer = pointers[0]
             turn = 0
@@ -3538,6 +3566,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--title-art-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
     parser.add_argument("--song-prg", type=Path)
+    parser.add_argument("--mission-prg", type=Path)
     parser.add_argument(
         "--sound-prg",
         type=Path,

@@ -21,6 +21,7 @@ row_zp = $fb
 watch  = $7580                 ; src/cavern.s, and the next two
 roof   = $7582
 setrow = $7583
+tick   = $940E                 ; src/mission.s: blink the marked pad
 
 first_row = 9                  ; of the ground
 
@@ -96,7 +97,7 @@ burn:
     bcc @done
     inc burned
 @done:
-    rts
+    jmp tick
 
 fraction: .byte 0
 factor:   .byte 0

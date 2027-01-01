@@ -5,7 +5,8 @@ them home. The campaign has six missions of three levels each.
 
 ![Mock-ups of the mission card, the night level, docking and the ending](missions-storyboard.png)
 
-*Mock-ups assembled from Phase 2 screens before any of this was built.*
+*Mock-ups assembled from Phase 2 screens before any of this was built. The finished screens differ in
+detail.*
 
 | Mission | Levels | Goal | New |
 | ------- | ------ | ---- | --- |
@@ -25,3 +26,27 @@ After level 18 comes the ending. Then the game flies on without missions until t
   landing, so it cannot be used to play forever.
 - Finishing a mission gives a full tank and one more lander, up to four.
 - A crash keeps the ground and the mission's progress, as in Phase 2.
+- In mission 4 the marked pad is an open one. In mission 5, and on levels 17 and 18, it is the refuelling pad
+  in the cavern. Docking fills the tank, and so does landing on level 16.
+- A lift-off begins on fire. Falling back onto the pad gently is allowed; touching anything else is a crash,
+  which costs a lander and repeats the level, landing included.
+- The crew bring spare fuel: a lift-off starts with at least 500 units. After a crash on the way up the next
+  lander has a full tank; landing twice on one tank left too little to finish.
+- To dock, rise under the command module upright, within 12 pixels of its middle, no faster than 5 and
+  drifting no more than 2. Reaching it faster or further off is a crash. Far to the side, nothing happens.
+- The demo flies without missions.
+
+## Where it lives
+
+- `src/lunalight.bas`: the rules. Lines 830-832 and 3200-3290 follow a landing, 3000-3006 a touch during
+  lift-off, 3100-3130 the docking, 3300-3314 the start of a mission and 3600-3622 the ending.
+- `src/mission.s` at `$9400`: the cards, the night, the marked pad, the sunrise and the ending's picture.
+  It draws the ground by calling `src/terrain.s` and `src/cavern.s`, so the ground itself is unchanged.
+- The marked pad blinks inside the dashboard's fixed time (`src/fuel.s` calls it), so the flight loop keeps
+  its pace.
+
+## Checks
+
+`make verify-missions` compiles the game with a selectable first level and flies it with an autopilot: the
+wrong pad and the right one, the night and its beacon, a crash on the way up, a docking, a rescue out of a
+cavern, the ending and the level after it.
