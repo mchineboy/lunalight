@@ -339,6 +339,23 @@ def supply_run(flight: Flight) -> Checks:
     ]
 
 
+def supply_mission(flight: Flight) -> Checks:
+    """Levels 4-6 on one tank. Landing in the centre of a pad must pay in fuel."""
+    start, tanks, paid = flight.until_flight(), [], []
+    for level in (4, 5, 6):
+        place = flight.land()
+        after = flight.until_flight()
+        tanks.append((place.get("fuel"), after["fuel"]))
+        if level < 6 and any("fuel bonus" in text for text in after["said"]):
+            paid.append(after["fuel"] - place["fuel"])
+    return [
+        ("centre_landing_pays_in_fuel", bool(paid) and all(146 <= extra <= 150 for extra in paid),
+         {"tanks": tanks, "paid": paid}),
+        ("supply_run_fits_one_tank", after.get("level") == 7 and after["landers"] == start["landers"],
+         {"start": start, "tanks": tanks, "then": after}),
+    ]
+
+
 def night(flight: Flight) -> Checks:
     """Level 9 by night: the ground is dark until the beacon is lit."""
     flight.until_flight()
@@ -465,7 +482,7 @@ def last_mission(flight: Flight) -> Checks:
 
 
 FLIGHTS = ((3, 4, supply_run), (9, 2, night), (12, 1, rescue), (18, 3, last_mission),
-           (16, 1, last_drop), (10, 1, empty_rescue), (1, 1, held_fire))
+           (4, 2, supply_mission), (16, 1, last_drop), (10, 1, empty_rescue), (1, 1, held_fire))
 
 
 def main() -> int:

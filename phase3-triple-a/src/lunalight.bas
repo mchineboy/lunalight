@@ -83,14 +83,15 @@
   725 poke22534,sk:sys22528
   730 pokes+4,128:poke679,26:sys30732
   735 ifskthen1800
-  740 iflz>0thencx=px(lz)+pw(lz)*4:ifabs(pf-cx)<3thenbs=int(pb(lz)*2/3)
+  740 iflz>0thencx=px(lz)+pw(lz)*4:ifabs(pf-cx)<3thenfb=150
   752 tp=tp-abs(int(m2))*30
   753 tp=tp-abs(hm)*30
   754 tp=tp-(fu-fe)
   755 tp=tp+bs
   760 pt=pt+tp:ifpt<1thenpt=.
   770 ifcrthensys27913:gosub1900
-  775 bs=bs-(fu-fe):ifbs>.thena$="{cyn} "+str$(bs)+" bonus":gosub982
+  774 rem dead centre earns fuel; bs stays 0, for line 755 is shared with the original
+ 775 iffbthenfe=fe+fb:fb=.:a$="{lgrn}dead centre - 150 fuel bonus":gosub982:iffe>1000thenfe=1000
   778 a$="{cyn}"+str$(int(tp))+" points":gosub982
   780 ife7thene7=.:a$="{lgrn}fuel tanks full":gosub982
   783 gosub3400
@@ -277,7 +278,7 @@
  3290 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500:goto835
  3299 rem which mission this level belongs to, and its card when it begins
  3300 mi=.:cg=.:ifam=.theniflv<19thenmi=int((lv+2)/3)
- 3302 poke37900,mi:ifmi=2thencg=12
+ 3302 poke37900,mi:ifmi=2thencg=6
  3304 ifmi=.ormi=omthenreturn
  3306 om=mi:fe=1000:ifmi>1thennm=nm+1:ifnm>4thennm=4
  3308 poke198,.:rl=peek(56320)and16:rem fire must be let go before it closes the card

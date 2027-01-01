@@ -118,7 +118,7 @@ TITLE_STREAMS = TITLE_START + 11
 TITLE_PICTURE = 0xE000
 TITLE_POINTERS = 0xFFF8
 # Sprites in the picture's VIC bank: lander, flame (three shapes), corner glint,
-# black backing for the cabin windows, command module.
+# blue backing for the flag, command module.
 TITLE_SHAPE = 0xE4
 TITLE_ENABLE = (0xDF, 0xFF)     # the glint, sprite 5, comes and goes
 RNG_TABLE = 0x7C00
@@ -1308,7 +1308,7 @@ def check_title_picture(session: Session, report: Report) -> None:
         and TITLE_SHAPE + 7 <= pointers[5] <= TITLE_SHAPE + 8
         and pointers[6:] == [TITLE_SHAPE + 9, TITLE_SHAPE + 10],
         {"pointers": pointers, "enabled": f"${vic[0x15]:02X}"},
-        "lander, flame, glint, window backing and command module shapes",
+        "lander, flame, glint, flag backing and command module shapes",
     )
     art_addr, art = load_prg(session.args.title_art_prg)
     _, code = load_prg(session.args.title_prg)
