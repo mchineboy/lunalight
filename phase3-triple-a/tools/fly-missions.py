@@ -110,6 +110,15 @@ class Flight:
     def stick(self, turn: int = 0, fire: bool = False) -> None:
         self.monitor.set_joyport(1, 0x1F & ~turn & ~(16 if fire else 0))
 
+    def control_key(self, held: bool) -> None:
+        """Hold the Control key, which burns the engine: pull its line of the keyboard low."""
+        self.frames()
+        self.monitor.set_memory(0xDC01, b"\0")
+        self.monitor.set_memory(0xDC03, b"\x04" if held else b"\0")
+        if not held:
+            self.frames(3)
+            self.monitor.set_memory(0xC6, b"\0")  # forget the other keys on that line
+
     def status(self) -> dict[str, int]:
         dials, vic = self.read(DIALS, DIALS + 3), self.read(0xD000, 0xD015)
         pointers = self.read(POINTERS, POINTERS + 6)
@@ -380,18 +389,34 @@ def last_drop(flight: Flight) -> Checks:
 
 
 def empty_rescue(flight: Flight) -> Checks:
-    """Level 10: land on the last drop. The crew's spare fuel must still allow the lift-off."""
+    """Level 10: land on the last drop. The crew's spare fuel must still allow the lift-off.
+
+    Control, held from the landing on, must not start it.
+    """
     flight.until_flight()
     place = flight.land(dry=True)
+    flight.control_key(True)
+    while "spare fuel" not in flight.rows()[8]:
+        flight.frames()
+    while flight.rows()[8].strip():
+        flight.frames()
+    waits, seen = True, 0
+    for _ in range(120):
+        flight.frames()
+        waits &= not flight.rows()[8].strip()
+        seen += flight.read(653)[0] == 4  # 0 for a moment in each scan of the keyboard
+    flight.control_key(False)
     ready = flight.until_flight()
     flight.stick(fire=True)
     while "fire to lift off" in flight.rows()[8]:
         flight.frames()
     flight.frames(20)
     fuel = flight.status()["fuel"]
-    return [("crew_bring_spare_fuel", place["landed"] and 480 <= fuel <= 500
-             and any("spare fuel" in text for text in ready["said"]),
-             {"flight": place, "then": ready, "fuel": fuel})]
+    return [("crew_bring_spare_fuel", place["landed"] and 480 <= fuel <= 500,
+             {"flight": place, "then": ready, "fuel": fuel}),
+            ("lift_off_waits_for_the_keyboard_too", waits and seen > 60
+             and "fire to lift off" in ready["said"][-1],
+             {"waits": waits, "frames_with_the_key": seen, "then": ready})]
 
 
 def held_fire(flight: Flight) -> Checks:

@@ -304,7 +304,7 @@ The rules are in [`missions.md`](missions.md). None of this runs in the demo, wh
 | 3100–3110 | Line 460 comes here near the top, above `ct`: 25 normally, 76 during a lift-off. Clamp `po`, then test for docking against the module's X, `mx`. |
 | 3120–3130 | Docked: snap under the module, play the jingle, score 500 + 50 a level, fill the tank and go to the next level, or from level 18 to the ending. |
 | 3200–3232 | After a landing: the wrong pad repeats the level; missions 3 and 6 light a beacon (`SYS 37894`); missions 4, 5 and level 18 go on to the lift-off. |
-| 3250–3258 | Put the lander back on its pad (`lx`, `lw` for the X>=256 half), wait for fire to be let go and pressed, and enter the flight loop at 160. |
+| 3250–3258 | Put the lander back on its pad (`lx`, `lw` for the X>=256 half), wait for fire or a thrust key to be let go and pressed, and enter the flight loop at 160. |
 | 3290 | The next level: new ground and the status bar. |
 | 3300–3314 | Called by line 1100. Work out the mission (`mi`) and the weight of its cargo (`cg`); when a mission begins, fill the tank, add a lander and show its card until a key, a new press of fire or about 7 seconds. |
 | 3400–3412 | Called by line 783, before line 785 ends a game with an empty tank. A lander lost on the way up, level 16 and the last level of missions 1-3 give a full tank; a rescue has at least 500 units (`sf` marks it for the message). |

@@ -269,7 +269,7 @@
  3250 up=1:ct=76:po=lo:pp=lx:e2=lw:m2=.:hm=.:p=187:f=246:q=.
  3251 ho=fm:iflwthenho=fh
  3252 pokev+16,ho:pokev,pp:pokev+1,po:pokev+2,pp:pokev+3,po:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+45,8
- 3253 poke679,1:sys30732:if(peek(56320)and16)=.then3253
+ 3253 poke679,1:sys30732:if(peek(56320)and16)=.orpeek(653)then3253
  3254 pokes+4,128:pokev+21,191:a$="{cyn}fire to lift off":gosub987
  3256 poke679,1:sys30732:if(peek(56320)and16)thenifpeek(653)=.then3256
  3258 gosub986:goto160

@@ -32,7 +32,7 @@ After level 18 comes the ending. Then the game flies on without missions until t
   which costs a lander and repeats the level, landing included.
 - This fuel, and the full tank for finishing missions 1-3, arrives before the game checks for an empty tank. A
   landing on the last drop, or running dry on the way up, does not end the game.
-- The mission card and the lift-off both wait until fire has been let go.
+- The mission card and the lift-off both wait until fire has been let go; the lift-off also waits for the keyboard's thrust keys.
 - The crew bring spare fuel: a lift-off starts with at least 500 units. After a crash on the way up the next
   lander has a full tank; landing twice on one tank left too little to finish.
 - To dock, rise under the command module upright, within 12 pixels of its middle, no faster than 5 and
