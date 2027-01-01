@@ -38,6 +38,7 @@ altered.
 | Faster level changes | 13,703-byte PRG | `$0801-$3D85` | `$75FF` | 14,458 bytes |
 | Terrain in machine code | 12,168-byte PRG | `$0801-$3786` | `$70FF` | 14,713 bytes |
 | Jingles and flight ambience | 12,207-byte PRG | `$0801-$37AD` | `$6CFF` | 13,650 bytes |
+| New title theme, jingles an octave lower | 12,207-byte PRG | `$0801-$37AD` | `$68FF` | 12,626 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -60,8 +61,8 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **13,650 bytes** before the sound module.
-- The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
+  retains **12,626 bytes** before the music player.
+- The current code would overrun the old bank-0 sprite start by **2,354 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -754,6 +755,37 @@ the ambience. The click now touches voice 1 only, with waits that keep the old p
 the extra interrupt work does not change the flight. On a Commodore 64 Ultimate the demo
 played the level-up jingle on 3 landings and the crash jingle on a crash.
 
+## New title theme
+
+The owner found the old tune thin and staccato, and asked for something dramatic:
+borderline ominous, with a hopeful upbeat. They also asked for the music an octave lower.
+`src/music.s` was rewritten, and both jingles moved down one octave.
+
+| Bars | Key | What happens |
+| --- | --- | --- |
+| 1-6 | C minor | Low melody from C3, tolling bass, one held harmony tone, filter nearly closed |
+| 7-8 | G | Bass drives in eighth notes, full chords enter, filter opens |
+| 9-15 | E flat major | Melody rises to D5 and leaves the filter |
+| 16 | C major | Reached by A flat, B flat, C, as in the level-up jingle |
+
+What cured the thinness, by cause:
+
+- **Gaps.** Notes used to decay and rest. Now slurred notes only change pitch, and the
+  harmony's gate never closes.
+- **Missing harmony.** Voice 3 plays a whole chord, one tone per frame, in the second half.
+- **Static tone.** Pulse widths sweep slowly, and long notes get vibrato.
+- **High register.** The old bridge climbed to G6. The new top note is E5.
+
+Recorded in VICE on both SID models, all 50 melody notes are in tune, and the sound
+drops 12 dB below its average in at most 0.2 percent of frames. The dark bars sit 3 to 4
+dB below the bright ones on a 6581, and 2 to 3 dB on an 8580. The interrupt takes at most 491 cycles. Three
+passes in a 6502 interpreter repeat exactly once the opening swell is over.
+
+The player grew to 1,021 bytes, so it moved from `$7600` to `$6900-$6CFC`, which leaves
+`$7600-$77FF` free. One pass is 32 seconds instead of 17.6, and the demo starts after
+one pass, so it now takes longer to appear. The bank-0 fallback keeps the old tune in
+`archived/music-bank0.s`, and its package is byte-identical to before.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -783,7 +815,7 @@ lines 1908/1912/1918, so `FRETOP` descends monotonically.
 
 BASIC's own collector cannot rescue this. It only triggers when `FRETOP` meets
 `STREND`, which is `$37DD` — below the RNG buffer, the RNG code and the music
-player (now `$7600-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
+player (now `$6900-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
 matrix, 6,144 bytes down, long before any automatic collection.
 
 Measured on an unattended attract run of the pre-fix canonical PRG, sampling
@@ -916,7 +948,7 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 | --- | --- | --- |
 | Canonical code | `$0801-$37AD` | 12,205 loaded code bytes (12,207-byte PRG) |
 | Zero-filled runtime workspace for BASIC's variables | `$37AE-$3DAD` | 1,536 |
-| `0xAA` filler through the ceiling | `$3DAE-$6CFF` | 12,114 |
+| `0xAA` filler through the ceiling | `$3DAE-$68FF` | 11,090 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -930,8 +962,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 12,114 bytes of contiguous filler plus the reserve above the
-code, well clear of the sound module at `$6D00`. The title's separate character
+still demonstrates 11,090 bytes of contiguous filler plus the reserve above the
+code, well clear of the music player at `$6900`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.

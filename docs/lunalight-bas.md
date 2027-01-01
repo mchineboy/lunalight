@@ -202,7 +202,7 @@ The title uses the shared RAM character set and all eight sprites, then line 40 
 | 1025–1028 | Assign all eight title sprite pointers, positions, colours, and normal-priority settings. The title scene uses LEM outline/fill/exhaust, Earth pair, flag pair, and module. |
 | 1030–1035 | Print the text title, then replace its letter cells with custom character codes 240–247 to make the chunky logo. |
 | 1040–1070 | Print license/contributor credits and the `F7` start prompt; write eight dim star characters; initialise title animation state (`ta`, `tm`, `ty`, `bd`, `tw`). `bd` is the bob direction and must not be reused elsewhere; `tw` is the twinkle phase. |
-| 1072–1088 | Read music-loop length from `$7606/$7607`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
+| 1072–1088 | Read music-loop length from `$6906/$6907`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
 | 1092–1097 | Every four jiffies, move the module, bob the LEM, co-register its fill and exhaust, alternate the exhaust enable bit, and twinkle selected stars. The twinkle phase is the bounded counter `tw=(tw+1)and3`, **not** `TI AND 8`: `TI` passes 32767 jiffies after roughly nine minutes of uptime and `AND` would then raise `ILLEGAL QUANTITY`. |
 
 [`tools/make-title-charset.py`](../tools/make-title-charset.py) copies the normal
@@ -299,9 +299,9 @@ addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
+| [`src/music.s`](../src/music.s) | `$6900-$6CFC` | 26880 install; 26883 uninstall | Three-voice IRQ title theme. `$6906/$6907` publishes its length in jiffies. |
 | [`src/sound.s`](../src/sound.s) | `$6D00-$7012` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
 | [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
-| [`src/music.s`](../src/music.s) | `$7600-$77EB` | 30208 install; 30211 uninstall | Three-voice IRQ title music. `$7606/$7607` publishes the title song's length in jiffies. |
 | [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
 
 The `wait` call reads its delay count from address 679. For example,

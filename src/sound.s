@@ -294,7 +294,7 @@ sounding:
 slide:
     lda note_lo,x
     sec
-    sbc #40
+    sbc #20
     sta note_lo,x
     bcs slid
     dec note_hi,x
@@ -380,26 +380,26 @@ write_notes:
     sta v3+freq_hi
     rts
 
-wobble: .byte 60, 60, <-60, <-60, <-60, <-60, 60, 60
+wobble: .byte 30, 30, <-30, <-30, <-30, <-30, 30, 30
 
 crash_first = 5
 event_count = 10
 
-; Level up  : G5/E5/C3  E5/C5/G2  Ab5/C5/Ab2  Bb5/D5/Bb2  C6/E5/C3
-; Crash     : Eb5/C5/C3  D5/B4/B2  Db5/Bb4/Bb2  C5/A4/Gb2  C3/Gb2/C2
+; Level up  : G4/E4/C2  E4/C4/G1  Ab4/C4/Ab1  Bb4/D4/Bb1  C5/E4/C2
+; Crash     : Eb4/C4/C2  D4/B3/B1  Db4/Bb3/Bb1  C4/A3/Gb1  C2/Gb1/C1
 ; (melody/harmony/bass; bVI-bVII-I to rise, a chromatic slide to fall)
 melody_lo:
-    .byte $26, $da, $40, $04, $9c, $64, $11, $e0, $ce, $b4
+    .byte $13, $ed, $a0, $02, $ce, $b2, $89, $70, $67, $5a
 melody_hi:
-    .byte $34, $2b, $37, $3e, $45, $29, $27, $24, $22, $08
+    .byte $1a, $15, $1b, $1f, $22, $14, $13, $12, $11, $04
 harmony_lo:
-    .byte $da, $ce, $ce, $11, $da, $ce, $da, $02, $45, $27
+    .byte $ed, $67, $67, $89, $ed, $67, $6d, $81, $a2, $14
 harmony_hi:
-    .byte $2b, $22, $22, $27, $2b, $22, $20, $1f, $1d, $06
+    .byte $15, $11, $11, $13, $15, $11, $10, $0f, $0e, $03
 bass_lo:
-    .byte $b4, $85, $e8, $c1, $b4, $b4, $37, $c1, $27, $5a
+    .byte $5a, $42, $74, $e0, $5a, $5a, $1b, $e0, $14, $2d
 bass_hi:
-    .byte $08, $06, $06, $07, $08, $08, $08, $07, $06, $04
+    .byte $04, $03, $03, $03, $04, $04, $04, $03, $03, $02
 durations:
     .byte 8, 8, 12, 12, 34, 11, 11, 11, 36, 17
 bends:

@@ -35,7 +35,8 @@ Section map of the canonical BASIC source:
 | [`src/lunalight.bas`](src/lunalight.bas) | **Canonical** promoted bank-2 feature build (formerly `src/lunalight-bank2.bas`, now folded in so only one canonical source exists) |
 | [`src/sound.s`](src/sound.s) | Level-up and crash jingles and the quiet flight ambience, at `$6D00-$7012`; canonical package only |
 | [`src/terrain.s`](src/terrain.s) | Terrain generator and painter at `$7100-$7577`: draws a level in about 0.07 seconds; canonical package only |
-| [`src/music.s`](src/music.s) | Three-voice IRQ title soundtrack (embedded at `$7600`; the bank-0 fallback links it at `$4200`) |
+| [`src/music.s`](src/music.s) | Three-voice IRQ title theme at `$6900-$6CFC`; canonical package only |
+| [`archived/music-bank0.s`](archived/music-bank0.s) | The earlier title tune, linked at `$4200` for the bank-0 fallback, whose BASIC is frozen |
 | [`src/rng.s`](src/rng.s) | TOD-entropy collector and PRNG table at `$7800-$7FFF`; **used** by the canonical package for terrain generation |
 | [`archived/luna081426.bas`](archived/luna081426.bas) | Exact detokenized `luna2` baseline; `make verify-baseline` retokenizes to byte-identical [`current/luna081426`](current/luna081426) |
 | [`archived/lunalight-bank0.bas`](archived/lunalight-bank0.bas) | **Archived fallback/control**: exact pre-promotion bank-0 source (baseline plus correctness fixes and IRQ music) |
@@ -69,9 +70,9 @@ Added by the promotion (all verified, see below):
 | ------- | -------------- |
 | VIC bank 2 | `$DD00` low bits `01`, `poke648,132`; screen `$8400`, pointers `$87F8`, sprites rebased to `$AE7C`. Title and flight both select the RAM character set at `$8800` with `$D018=$12` |
 | Flight sound | Five-note jingles for a new level and for a crash, and a space ambience held about 19 dB below the engine |
-| Title soundtrack | Three voices: triangle bass plucked once per chord and left to decay, sawtooth melody under a low-pass cutoff sweep locked to the harmony, and a pulse pad holding a tone of the chord now sounding. One step is one beat at 22 ticks of the 60 Hz KERNAL interrupt (164 BPM), and the chord turns over every 4 beats; the 32-step C-minor theme plus 16-step bridge is one 17.6 s loop. `SYS 30208` installs the player embedded at `$7600-$77EB`; `SYS 30211` restores the KERNAL IRQ and silences the SID, so flight and attract run without music and leave the chip to the engine and explosion effects. The player also publishes its loop length in jiffies (`sequence_length * step_ticks`) as a `.word` at `$7606/$7607`, read as `PEEK(30214)+PEEK(30215)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
+| Title soundtrack | A 16-bar, 32-second theme at 120 BPM. Six ominous bars in C minor (low brass line, tolling bass, nearly closed filter), two bars of build, then seven hopeful bars in E flat and a C major finish. Voice 1 is a sawtooth bass that falls onto each note like a timpani, voice 2 the melody, voice 3 the harmony. `SYS 26880` installs the player; `SYS 26883` restores the KERNAL IRQ and silences the SID, so flight and attract run without music. The player publishes its loop length in jiffies as a `.word` at `$6906/$6907`, read as `PEEK(26886)+PEEK(26887)*256`, so the title's attract timeout equals one song pass and tracks any tempo or length change |
 | Animated title tableau | RAM characters at `$8800-$8FFF` provide the chunky logo and twinkling stars; the normal character ROM is copied underneath so the title text remains PETSCII. `MEMSIZ` stays at `$A000` throughout — lowering it to the character page would put the top of the descending string heap at `$87FF`, straight over the sprite pointers at `$87F8-$87FF`; the character page is kept clear by the forced collection in line 840 instead. All eight sprites stage an Earth, orbiting module, bobbing LEM, exhaust and refuel flag. The title selects `$D018=$12`; line 40 disables its sprites and re-asserts the same value for flight. The star twinkle alternates on a bounded `tw` counter, not on `TI AND 8`: `TI` passes 32767 jiffies after about nine minutes of uptime, and the `AND` would then raise `ILLEGAL QUANTITY`. |
-| RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 30208`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
+| RNG | `SYS 30720` collects TOD-phase entropy (~3.2 s before the title), `SYS 30723` refills the 1024-byte table at `$7C00`; BASIC reads it with `PEEK(31744+ri)`. Line 30 must call it **before** `SYS 26880`: the collector commandeers SID voice 3 for oscillator noise, and the music player rewrites `$D412` every frame |
 | Procedural terrain | A random-walk height map across all 40 columns, redrawn after every landing, with slope smoothing around each pad and one pass that trims single-column spires |
 | Level progression | Each successful landing raises the level (`lv`, shown in the status bar) and draws new ground; a crash retries the same ground. One pad disappears at level 3 and another at level 5, leaving 3. The surface gets rougher with each level, and every pad is worth 50 more points per level. F7 after game over restarts at level 1 |
 | Lunar surface and sky | Custom rock glyphs from [`tools/make-title-charset.py`](tools/make-title-charset.py): 45-degree and steep slopes, craters, pad trusses, and dithered rock that darkens with depth. Light comes from the upper left, where the Earth hangs, so slopes rising to the right are white-edged and slopes falling to the right are shaded. 26 random stars fill rows 0-7, the only rows where a character cannot trigger the landing collision test |
@@ -82,7 +83,7 @@ Added by the promotion (all verified, see below):
 | Command module | A cosmetic spacecraft holding station in the sky, patched into spare slot 244 (`$BD00`) and drawn on sprite 7, light grey, at Y 55. Sprite 7 is otherwise explosion-only, so line 1212 re-establishes its pointer, colour, position and enable bit after every round. It steps 8 pixels right per round and wraps at X 240, which reads as orbital motion without costing anything in the flight loop |
 | Joystick | Port 2 (`PEEK(56320)`) for rotate and thrust, with the original keyboard controls kept as a fallback |
 | Crash post-mortem | Exactly one line per crash. An RNG-table coin flip picks either a cause line derived from the crash state (tilt, sideways, velocity, off-pad) or one of 13 `DATA` consequence lines, rotated by `PEEK(162)` |
-| Attract mode | One title-song loop of idle (17.6 s at 164 BPM, read from the player's published loop length) starts a float autopilot demo; any key or joystick input defers it. The demo never writes the high score. Each flight uses the normal `ep`/`hp` spawn and momentum sequence and selects a random pad without immediately repeating one. It dives toward a point 80 pixels beside the pad, pulls up across to it in a J-hook, falls, and finishes with one continuous late burn. The first three approaches aim at the centre for the bonus; every fourth deliberately aims just outside the left edge and crashes, demonstrating failure at an exact 25% cadence. It diverts to the refuel pad below 600 fuel |
+| Attract mode | One title-song loop of idle (32 s, read from the player's published loop length) starts a float autopilot demo; any key or joystick input defers it. The demo never writes the high score. Each flight uses the normal `ep`/`hp` spawn and momentum sequence and selects a random pad without immediately repeating one. It dives toward a point 80 pixels beside the pad, pulls up across to it in a J-hook, falls, and finishes with one continuous late burn. The first three approaches aim at the centre for the bonus; every fourth deliberately aims just outside the left edge and crashes, demonstrating failure at an exact 25% cadence. It diverts to the refuel pad below 600 fuel |
 
 The original sprite payload, the physics constants, the oracle tolerances and the
 motion fixture are unchanged by the promotion. Only the sprite payload’s **load
@@ -187,7 +188,7 @@ declares `.NOTPARALLEL`; do not run them with `make -j`.
 
 MOSpeed compiles the canonical source with the same music, RNG and rebased
 bank-2 sprite assets as the original-Blitz package. Its program ends at
-`$5816`, below the sound module, so packaging appends the assets in ascending order
+`$5816`, below the music player, so packaging appends the assets in ascending order
 just as the canonical build does. MOSpeed remains an alternate compiler and does not replace the
 original-Blitz shipping artifact.
 
@@ -229,10 +230,11 @@ CPU-side load image, single `,8,1` load:
 | Range | Contents |
 | --- | --- |
 | `$0801`–`$37AD` | Blitz machine code (12,207-byte PRG; 12,205 loaded code bytes) |
-| `$37AE`–`$6CFF` | Free: BASIC/Blitz variables and arrays grow up from here; 13,650 bytes of headroom to the sound module. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 12,114-byte filler |
+| `$37AE`–`$68FF` | Free: BASIC/Blitz variables and arrays grow up from here; 12,626 bytes of headroom to the music player. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 11,090-byte filler |
+| `$6900`–`$6CFC` | Three-voice title theme (loop length published at `$6906/$6907`); 3 bytes of slack before the sound module |
 | `$6D00`–`$7012` | In-flight jingles and ambience |
-| `$7100`–`$7577` | Terrain generator and painter; 136 bytes of slack before the music player |
-| `$7600`–`$77EB` | Three-voice title soundtrack player (loop length published at `$7606/$7607`); 20 bytes of slack before the RNG |
+| `$7100`–`$7577` | Terrain generator and painter; 136 bytes of slack after it |
+| `$7600`–`$77FF` | Free |
 | `$7800`–`$7BFF` | RNG entry points (`collect`, `refill`, `stir`, `wait`); see [`docs/lunalight-bas.md`](docs/lunalight-bas.md#embedded-machine-code-modules) |
 | `$7C00`–`$7FFF` | 1024-byte PRNG table BASIC PEEKs |
 | `$8000`–`$83FF` | Free, and visible to the VIC: room for 16 sprite shapes (pointers 0-15) |

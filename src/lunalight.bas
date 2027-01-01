@@ -1,7 +1,7 @@
   10 rem save"luna081426",8,1
   20 sys27907:clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5)
-  30 sys30720:sys30208:gosub1020:sys30211:sys27904:gosub990
+  30 sys30720:sys26880:gosub1020:sys26883:sys27904:gosub990
   40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:rb=31744:rz=1
   50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
@@ -138,7 +138,7 @@
   1065 poke33836,248:poke33907,248:poke33955,248:poke34026,248:poke34118,248:poke34184,248:poke34247,248:poke34346,248:ta=ti:tm=180:ty=104:bd=1:tw=.
   1070 print"press {rvon}f7{rvof} to start"
   1071 rem announce attract mode in seconds
-  1072 sl=peek(30214)+peek(30215)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
+  1072 sl=peek(26886)+peek(26887)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
   1074 t0=ti
   1080 gosub1092:getf$:iff$="{f7}"thenreturn
   1082 iff$<>""thent0=ti

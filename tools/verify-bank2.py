@@ -58,8 +58,8 @@ PAD_EDGE_COLOR = 7
 # its palette, applied to the flag. The mast and base sit on the front sprite
 # against black sky, so the front sprite has to be the lighter of the pair, and
 # neither colour may be 11 or 12 because the terrain is painted in those greys.
-# The soundtrack belongs to the title screen alone. SYS 30208 points $0314 at
-# the player loaded at $7600; SYS 30211 restores the KERNAL vector. SYS 27904 then
+# The soundtrack belongs to the title screen alone. SYS 26880 points $0314 at
+# the player loaded at $6900; SYS 26883 restores the KERNAL vector. SYS 27904 then
 # hooks src/sound.s for flight and attract mode: jingles, and an ambience that
 # leaves voice 1 to the engine, explosion and typing click.
 SOUND_START = 0x6D00
@@ -68,8 +68,8 @@ SOUND_EVENT = SOUND_START + 13
 LEVEL_UP_NOTES = 5
 CRASH_NOTES = 10
 TERRAIN_START = 0x7100
-MUSIC_START = 0x7600
-MUSIC_END = 0x7800
+MUSIC_START = 0x6900
+MUSIC_END = 0x6D00
 RNG_START = 0x7800
 RNG_TABLE = 0x7C00
 # Module addresses are bare decimals in BASIC, so a module that moved without its
@@ -466,13 +466,13 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         layout["terrain"] = hexrange(terrain_addr, len(terrain))
         sound_addr, sound = load_prg(args.sound_prg)
         layout["sound"] = hexrange(sound_addr, len(sound))
-        layout["code_growth_ceiling"] = f"${sound_addr - 1:04X}"
-        layout["code_headroom_bytes"] = sound_addr - 1 - code_end
+        layout["code_growth_ceiling"] = f"${music_addr - 1:04X}"
+        layout["code_headroom_bytes"] = music_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            sound_addr - 1 > original_addr,
-            f"ceiling ${sound_addr - 1:04X} (sound start - 1), old sprite start "
+            music_addr - 1 > original_addr,
+            f"ceiling ${music_addr - 1:04X} (music start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -480,14 +480,14 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < sound_addr == SOUND_START
+                code_end < music_addr == MUSIC_START
+                and music_addr + len(music) - 1 < sound_addr == SOUND_START
                 and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
-                and terrain_addr + len(terrain) - 1 < music_addr
-                and music_addr + len(music) - 1 < rng_addr
+                and terrain_addr + len(terrain) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < music ${music_addr:04X} < "
+                f"code end ${code_end:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, sound $6D00, terrain $7100, music $7600, rng $7800, sprites $AE7C in ascending order",
+                "code, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
             )
     if args.filler is not None:
         start, end, value = args.filler

@@ -62,9 +62,9 @@ BANK2_RUNTIME_RESERVE ?= 1536
 # ranges so the assets can be appended to make one LOAD",8,1" image.
 MOSPEED_JAR ?= $(TOOLS_DIR)/mospeed/basicv2.jar
 MOSPEED_URL ?= https://github.com/EgonOlsen71/basicv2/raw/master/dist/basicv2.jar
-# Locked regions matching canonical layout: sound/terrain/music/RNG $6D00-$7FFF, title
+# Locked regions matching canonical layout: music/sound/terrain/RNG $6900-$7FFF, title
 # character set $8800-$8FFF, and rebased sprites $AE7C-$C073.
-MOSPEED_MEMHOLE := $$6D00-$$7FFF,$$8800-$$8FFF,$$AE7C-$$C073
+MOSPEED_MEMHOLE := $$6900-$$7FFF,$$8800-$$8FFF,$$AE7C-$$C073
 MOSPEED_PRG := $(BUILD_DIR)/lunalight-mospeed.prg
 MOSPEED_FULL := $(BUILD_DIR)/lunalight-mospeed-full.prg
 
@@ -82,12 +82,15 @@ MUSIC_SRC := $(SRC_DIR)/music.s
 MUSIC_CFG := $(TOOLS_DIR)/music.cfg
 MUSIC_OBJ := $(BUILD_DIR)/music.o
 MUSIC_PRG := $(BUILD_DIR)/music.prg
-# Canonical link addresses. Sound, terrain, music and RNG sit directly below $8000,
-# so compiled code can grow to $6CFF and $8000-$83FF stays free inside VIC bank 2.
-MUSIC_ADDRESS := 0x7600
+# Canonical link addresses. Music, sound, terrain and RNG sit below $8000, so
+# compiled code can grow to $68FF and $8000-$83FF stays free inside VIC bank 2.
+# Music is the lowest module, so it sets the ceiling for compiled code.
+MUSIC_ADDRESS := 0x6900
 RNG_ADDRESS   := 0x7800
-# The archived bank-0 source calls the player at $4200, so bank-0 packages link
-# the same objects at the old addresses.
+# The archived bank-0 source calls its player at $4200. It keeps the original title
+# tune, in its own source file; the RNG is the same object at the old address.
+MUSIC_BANK0_SRC := archived/music-bank0.s
+MUSIC_BANK0_OBJ := $(BUILD_DIR)/music-bank0.o
 MUSIC_BANK0_PRG := $(BUILD_DIR)/music-bank0.prg
 RNG_BANK0_PRG   := $(BUILD_DIR)/rng-bank0.prg
 MUSIC_BANK0_ADDRESS := 0x4200
@@ -98,8 +101,7 @@ RNG_SRC   := $(SRC_DIR)/rng.s
 RNG_CFG   := $(TOOLS_DIR)/rng.cfg
 RNG_OBJ   := $(BUILD_DIR)/rng.o
 RNG_PRG   := $(BUILD_DIR)/rng.prg
-# In-flight jingles and ambience at $6D00-$70FF; canonical only. The lowest module,
-# so it sets the ceiling for compiled code.
+# In-flight jingles and ambience at $6D00-$70FF; canonical only.
 SOUND_SRC := $(SRC_DIR)/sound.s
 SOUND_CFG := $(TOOLS_DIR)/sound.cfg
 SOUND_OBJ := $(BUILD_DIR)/sound.o
@@ -198,8 +200,11 @@ $(MUSIC_OBJ): $(MUSIC_SRC) | $(BUILD_DIR)
 $(MUSIC_PRG): $(MUSIC_OBJ) $(MUSIC_CFG)
 	$(LD65) -C $(MUSIC_CFG) -S $(MUSIC_ADDRESS) -o $@ $(MUSIC_OBJ)
 
-$(MUSIC_BANK0_PRG): $(MUSIC_OBJ) $(MUSIC_CFG)
-	$(LD65) -C $(MUSIC_CFG) -S $(MUSIC_BANK0_ADDRESS) -o $@ $(MUSIC_OBJ)
+$(MUSIC_BANK0_OBJ): $(MUSIC_BANK0_SRC) | $(BUILD_DIR)
+	$(CA65) -o $@ $<
+
+$(MUSIC_BANK0_PRG): $(MUSIC_BANK0_OBJ) $(MUSIC_CFG)
+	$(LD65) -C $(MUSIC_CFG) -S $(MUSIC_BANK0_ADDRESS) -o $@ $(MUSIC_BANK0_OBJ)
 
 $(RNG_OBJ): $(RNG_SRC) | $(BUILD_DIR)
 	$(CA65) -o $@ $<
@@ -244,7 +249,7 @@ $(BUILD_DIR)/%-full.prg: $(BUILD_DIR)/%.prg $(SPRITES_OUT) $(MUSIC_BANK0_PRG) $(
 	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $< $(SPRITES_OUT) $(MUSIC_BANK0_PRG) $(RNG_BANK0_PRG) $@
 
 # Canonical: compile the promoted source with the original Blitz! disk, then
-# append sound, terrain, music, RNG, the title character set and rebased sprites in ascending
+# append music, sound, terrain, RNG, the title character set and rebased sprites in ascending
 # address order.
 blitz: $(BLITZ_FULL)
 
@@ -265,10 +270,10 @@ $(BLITZ_PRG): $(BUILD_DIR)/lunalight.prg $(BLITZ_DISK) $(BLITZ_DRIVER) $(TOOLS_D
 		--vice $(X64SC) \
 		--c1541 $(C1541)
 
-# Ascending embed order: code, sound $6D00, terrain $7100, music $7600, RNG $7800-$7FFF, title charset
+# Ascending embed order: code, music $6900, sound $6D00, terrain $7100, RNG $7800-$7FFF, title charset
 # $8800, then rebased sprites $AE7C.
-$(BLITZ_FULL): $(BLITZ_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BLITZ_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
+$(BLITZ_FULL): $(BLITZ_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BLITZ_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
 
 # Bank-0 fallback: pre-promotion source, original sprites at $2E7C, music $4200.
 blitz-bank0: $(BLITZ_BANK0_FULL)
@@ -366,18 +371,18 @@ verify-bank2: $(BLITZ_FULL) $(BLITZ_BANK0_FULL) $(BANK2_VERIFY_DRIVER) $(TERRAIN
 # region, keeping a zero-filled runtime workspace for BASIC's variables.
 bank2-capacity: $(BANK2_CAPACITY_FULL)
 
-$(BANK2_CAPACITY_PRG) $(BANK2_CAPACITY_REPORT): $(BLITZ_PRG) $(SPRITES_BANK2_SHAPES) $(SPRITES) $(SOUND_PRG) $(BANK2_CAPACITY_DRIVER)
+$(BANK2_CAPACITY_PRG) $(BANK2_CAPACITY_REPORT): $(BLITZ_PRG) $(SPRITES_BANK2_SHAPES) $(SPRITES) $(MUSIC_PRG) $(BANK2_CAPACITY_DRIVER)
 	$(PYTHON) $(BANK2_CAPACITY_DRIVER) \
 		--code-prg $(BLITZ_PRG) \
 		--sprite-prg $(SPRITES_BANK2_SHAPES) \
 		--original-sprite-prg $(SPRITES) \
-		--ceiling-prg $(SOUND_PRG) \
+		--ceiling-prg $(MUSIC_PRG) \
 		--output $(BANK2_CAPACITY_PRG) \
 		--report $(BANK2_CAPACITY_REPORT) \
 		--reserve-bytes $(BANK2_RUNTIME_RESERVE)
 
-$(BANK2_CAPACITY_FULL): $(BANK2_CAPACITY_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BANK2_CAPACITY_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
+$(BANK2_CAPACITY_FULL): $(BANK2_CAPACITY_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $(BANK2_CAPACITY_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
 
 verify-bank2-capacity: $(BANK2_CAPACITY_FULL) $(BANK2_CAPACITY_REPORT) $(BLITZ_BANK0_FULL) $(BANK2_VERIFY_DRIVER) $(TERRAIN_MODEL) $(BLITZ_GAMEPLAY_BASELINE) $(BLITZ_GAMEPLAY_DRIVER) $(TOOLS_DIR)/vice_monitor.py
 	$(PYTHON) $(BLITZ_GAMEPLAY_DRIVER) \
@@ -430,11 +435,11 @@ $(MOSPEED_PRG): $(SRC_CANONICAL) $(MOSPEED_JAR) | $(BUILD_DIR)
 		/compactlevel=4 \
 		'/memhole=$(MOSPEED_MEMHOLE)'
 
-# MOSpeed's program ends below the sound module, so every asset is appended in
-# ascending order, as in the canonical package. If it ever grows past $6CFF,
+# MOSpeed's program ends below the music player, so every asset is appended in
+# ascending order, as in the canonical package. If it ever grows past $68FF,
 # embed-sprites.py stops the build.
-$(MOSPEED_FULL): $(MOSPEED_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
-	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $< $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
+$(MOSPEED_FULL): $(MOSPEED_PRG) $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $(TOOLS_DIR)/embed-sprites.py
+	$(PYTHON) $(TOOLS_DIR)/embed-sprites.py $< $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG) $(TITLE_CHARSET) $(SPRITES_BANK2_SHAPES) $@
 
 # Canonical disk: self-contained promoted original-Blitz full PRG (LOAD"*",8,1 / RUN).
 $(D64): $(BLITZ_FULL)
@@ -443,7 +448,7 @@ $(D64): $(BLITZ_FULL)
 
 # Alternate MOSpeed disk: canonical compiled PRG + canonical tokenized source
 # and machine-code helpers.
-$(D64_MOSPEED): $(MOSPEED_FULL) $(BUILD_DIR)/lunalight.prg $(SOUND_PRG) $(TERRAIN_PRG) $(MUSIC_PRG) $(RNG_PRG)
+$(D64_MOSPEED): $(MOSPEED_FULL) $(BUILD_DIR)/lunalight.prg $(MUSIC_PRG) $(SOUND_PRG) $(TERRAIN_PRG) $(RNG_PRG)
 	$(C1541) -format "lunalight,24" d64 $@ \
 		-write $(MOSPEED_FULL) lunalight \
 		-write $(BUILD_DIR)/lunalight.prg lunalight.bas \
