@@ -26,7 +26,7 @@ from vice_monitor import ViceMonitor
 # plain screen-text reader below.  The start prompt remains ordinary PETSCII and
 # is the stable synchronisation point for capture.
 TITLE_NEEDLES = ("press f7 to start",)
-FLIGHT_NEEDLES = ("vel", "fuel", "horz")
+FLIGHT_NEEDLES = ("vel", "fuel", "hor")
 ATTRACT_NEEDLE = "attract"
 
 
@@ -90,7 +90,10 @@ def advance_jiffies(monitor: ViceMonitor, count: int) -> None:
     while True:
         current = jiffy_value(monitor.memory_paused(0x00A0, 0x00A2))
         remaining = (target - current) % 5184000
-        if remaining == 0:
+        # The emulator free-runs in warp between monitor calls, so it can step
+        # past the target. The remainder then wraps to nearly a full day; treat
+        # that as arrived rather than waiting for the clock to come round again.
+        if remaining == 0 or remaining > count:
             return
         if remaining > 2:
             monitor.stop_on_store(0x00A2)
@@ -101,8 +104,10 @@ def advance_jiffies(monitor: ViceMonitor, count: int) -> None:
 def crop_inner(
     width: int, height: int, pixels: bytes, geometry: dict[str, int]
 ) -> tuple[int, int, bytes]:
-    x0 = geometry["x_offset"]
-    y0 = geometry["y_offset"]
+    # VICE 3 reports an origin 4 pixels left of the picture and 1 below its top edge;
+    # the border colour shows where it really starts.
+    x0 = geometry["x_offset"] + 4
+    y0 = geometry["y_offset"] - 1
     inner_w = geometry["width"]
     inner_h = geometry["height"]
     if x0 + inner_w > width or y0 + inner_h > height:
@@ -213,11 +218,11 @@ def main() -> int:
     parser.add_argument("--magick", default="magick")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--fps", type=float, default=6.0)
-    parser.add_argument("--title-seconds", type=float, default=2.0)
+    parser.add_argument("--title-seconds", type=float, default=5.0)
     parser.add_argument(
         "--flight-seconds",
         type=float,
-        default=45.0,
+        default=56.0,
         help="max attract capture length; stops early after a scored landing",
     )
     parser.add_argument(

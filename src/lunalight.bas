@@ -1,14 +1,14 @@
   10 rem save"luna081426",8,1
-  20 clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
-  25 dimpx(5),pw(5),py(5),pb(5),rf(5),ph(5),h(39)
-  30 sys17408:sys16896:gosub1020:sys16899:gosub990
-  40 poke55,0:poke56,160:poke53269,0:poke53272,20:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=18432:rz=1
-  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:lc=55296
-  60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:gosub1100:ifamthengosub1920
+  20 sys27907:sys25091:clr:poke53265,11:poke53280,0:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
+  25 dimpx(5),pw(5),py(5),pb(5),rf(5)
+  30 sys30720:sys32768:sys26880:gosub1020:sys32774:sys26883:sys27904:gosub990
+  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:poke53280,11:poke53281,0:rb=31744:rz=1
+  50 ep=250:hp=-20:hs=peek(30480)+256*peek(30481)+65536*peek(30482)
+  60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
   90 po=28:pp=ep:hm=hp
-  91 mx=mx+8:ifmx>240thenmx=104
+  91 mx=mx+8:ifmx>216thenmx=104
   92 pokev+14,mx
   95 ep=ep-23:ifep=20thenep=250
   100 hp=hp+4:ifhp>25thenhp=-25
@@ -31,7 +31,7 @@
   220 if(jvand16)=.orpeek(653)thenpokev+21,255:q=8:goto240
   230 ifq=.thenm2=m2+.6:pokes+4,128:goto330
   235 q=.:m2=m2+.6:pokev+21,191:pokes+4,128:goto330
-  240 pokes+24,15:pokes+5,128:pokes+6,128:pokes+1,8:pokes,200:pokes+4,129
+  240 pokes+24,31:pokes+5,128:pokes+6,128:pokes+1,8:pokes,200:pokes+4,129
   245 onp-186goto250,260,280,330,330,330,290,270
   250 m2=m2-.6:fe=fe-1:goto330
   260 m2=m2-.6:hm=hm+1:fe=fe-2:goto330
@@ -53,24 +53,11 @@
   435 ifqthenpokev+12,pp:pokev+13,po
   460 ifpo<25thenpo=25
   480 ifpo>230thenhm=10:goto1320
-  500 ifm2<3thenprint"{grn}";:goto530
-  510 print"{yel}";
-  515 ifm2>5thenprint"{red}";
-  530 print"{home}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t1$
-  531 print"{home}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"int(m2);c$
+  500 fv=int(m2):iffv<-99thenfv=-99
   535 iffe<1thenfe=.
-  540 iffe>399thenprint"{grn}";:goto570
-  550 iffe<100thenprint"{red}";:goto570
-  560 print"{yel}";
-  570 print"{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t2$;
-  571 print"{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"fe;c$
-  580 ifhm>99thenhm=98:goto610
-  590 ifhm<-99thenhm=-98:goto610
-  600 ifhm=.thenprint"{grn}";:goto620
-  605 ifhm>-3thenifhm<3thenprint"{yel}";:goto620
-  610 print"{red}";
-  620 print"{home}{down}{down}{down}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"t3$;
-  621 print"{home}{down}{down}{down}{down}{down}{down}{down}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}{rght}"hm;c$
+  580 ifhm>99thenhm=98
+  590 ifhm<-99thenhm=-98
+  600 poke25862,fv+128:poke25863,hm+128:fv=int(fe/256):poke25865,fv:poke25864,fe-fv*256:sys25859
   630 ifpeek(v+31)and1thenifpo>120goto640
   635 goto160
   640 ifhm>2goto1320
@@ -88,104 +75,64 @@
   706 gosub1700:goto720
   710 nm=nm-1:n2=n2-7:lz=.
   720 pokev+21,29:pokev+16,fm:gosub1210
-  730 pokes+4,128:poke679,26:sys17420
+  730 pokes+4,128:poke679,26:sys30732
   740 iflz>0thencx=px(lz)+pw(lz)*4:ifabs(pf-cx)<3thenbs=int(pb(lz)*2/3)
   752 tp=tp-abs(int(m2))*30
   753 tp=tp-abs(hm)*30
   754 tp=tp-(fu-fe)
   755 tp=tp+bs
   760 pt=pt+tp:ifpt<1thenpt=.
-  770 ifcrthengosub1900
+  770 ifcrthensys27913:gosub1900
   775 bs=bs-(fu-fe):ifbs>.thena$="{cyn} "+str$(bs)+" bonus":gosub982
   778 a$="{cyn}"+str$(int(tp))+" points":gosub982
   780 ife7thene7=.:a$="{lgrn}fuel tanks full":gosub982
   785 ifnm<.orfe<1thennf=1:nm=.
   790 ifnf=1thena$="{rvof}{orng}game over":ep=250:hp=-20:ifpt>hsthenifam=.thenhs=pt:gosub1500
+  791 ifnfthenhh=int(hs/256):poke30480,hs-hh*256:poke30482,hh/256:poke30481,hh-int(hh/256)*256
   792 ifnfthenifamthennf=.:gosub982:goto20
   795 ifnfgoto982
+  829 rem a landing earns the next level and new ground; a crash retries this one
+  830 iflz=.then835
+  831 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500
   835 ifamthengosub1920
+  836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
+  837 pokev+1,28:pokev+3,28:pokev+13,28
   839 rem screen sits at $8400 inside the string heap's descent; collect here
-  840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys17420:gosub1197:pokev+21,peek(v+21)and188:goto90
+  840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys30732:gosub1197:pokev+21,peek(v+21)and188:goto90
   900 rv=peek(rb+ri):ri=ri+1:return
-  960 getz$
-  970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:gosub986:gosub1100:goto840
-  980 goto960
-  982 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
+  950 rem game over: a funeral march, then the title; f7 starts a new game at once
+  960 sys27907:sys25088
+  965 getz$:ifz$<>"{f7}"thenifpeek(25094)then965
+  967 sys25091:ifz$<>"{f7}"thengoto20
+  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
+  982 ck=peek(27916):print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
-  984 poke679,153:sys17420:ifnfgoto960
+  984 ifnfgoto960
+  985 poke679,153:sys30732
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
-  990 forl=54272to54296:pokel,0:next
-  1000 poke54296,10:poke54277,64:poke54273,17:poke54272,37:poke54276,17
-  1010 poke679,1:sys17420:poke54276,16:return
-  1020 am=.:poke53269,.:poke53264,.:poke53271,.:poke53278,.:poke53279,.:poke53272,18:print"{clr}":poke53280,11:poke53281,0
-  1025 poke34808,187:poke34809,246:poke34810,253:poke34811,254:poke34812,243:poke34813,245:poke34814,195:poke34815,244
-  1026 poke53248,124:poke53249,104:poke53250,124:poke53251,104:poke53252,44:poke53253,48:poke53254,44:poke53255,48
-  1027 poke53256,160:poke53257,124:poke53258,160:poke53259,124:poke53260,124:poke53261,104:poke53262,180:poke53263,52
-  1028 poke53264,0:poke53271,0:poke53276,0:poke53277,0:poke53287,1:poke53288,0:poke53289,1:poke53290,6:poke53291,1:poke53292,6:poke53293,7:poke53294,15:poke53269,255
-  1030 poke214,5:print:printtab(11)"{lblu}l u n a l i g h t";
-  1035 poke34043,240:poke34045,241:poke34047,242:poke34049,243:poke34051,240:poke34053,244:poke34055,245:poke34057,246:poke34059,247
-  1040 poke214,15:print:print"{lblu}   mit license 1985-2026 s.hardison"
-  1045 poke214,17:print:print"{lblu}        contributors:"
-  1050 poke214,18:print:print"{lblu}          - t.hardison"
-  1055 print"{down}";
-  1060 printtab(11);
-  1065 poke33836,248:poke33907,248:poke33955,248:poke34026,248:poke34118,248:poke34184,248:poke34247,248:poke34346,248:ta=ti:tm=180:ty=104:bd=1:tw=.
-  1070 print"press {rvon}f7{rvof} to start"
+  987 gosub990:print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);a$;:return
+  990 ifckthenpoke679,4:sys30732:return
+  1000 poke54277,80:poke54278,0:poke54273,17:poke54272,37:poke54276,17
+  1010 poke679,1:sys30732:poke54276,16:poke679,3:sys30732:return
+  1020 am=.:print"{clr}":poke53281,0:sys32771
+  1030 poke214,19:print:printtab(11)"press {rvon}f7{rvof} to start"
+  1040 poke214,21:print:printtab(3)"{lblu}1985-2026 s.hardison & t.hardison";
   1071 rem announce attract mode in seconds
-  1072 sl=peek(16902)+peek(16903)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
+  1072 sl=peek(26886)+peek(26887)*256:rem printtab(7)"{lblu}attract mode in"int(sl/60+.5)"seconds"
   1074 t0=ti
-  1080 gosub1092:getf$:iff$="{f7}"thenreturn
+  1080 getf$:iff$="{f7}"thenreturn
   1082 iff$<>""thent0=ti
   1084 if(peek(56320)and31)<>31thent0=ti
   1086 tt=ti-t0:iftt<.thentt=tt+5184000
   1088 iftt>=slthenam=1:return
   1090 goto1080
-  1092 ifti-ta<4thenreturn
-  1093 ta=ti:tw=(tw+1)and3:tm=tm+1:iftm>240thentm=144
-  1094 ty=ty+bd:ifty<100orty>112thenbd=-bd
-  1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
-  1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
-  1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
-  1100 print"{clr}":pokev+21,0:sys17411:ri=.:tc=12:td=11
-  1102 hh=3:sg=.
-  1110 forc=0to39:ifsg>0then1122
-  1115 gosub900:tg=1+int(rv*12/256):gosub900:sg=3+int(rv*5/256)
-  1120 iftg=hhthentg=13-hh
-  1122 ds=sgn(tg-hh):gosub900:ifrv<64thends=ds*2
-  1125 hh=hh+ds:ifhh<1thenhh=1
-  1130 ifhh>12thenhh=12
-  1132 h(c)=hh:sg=sg-1:next
-  1133 forc=1to38:gosub900:ifrv<52thenh(c)=h(c)+(rvand2)-1
-  1134 ifh(c)<1thenh(c)=1
-  1135 ifh(c)>12thenh(c)=12
-  1136 next:px(1)=1:px(2)=9:px(3)=17:px(4)=25:px(5)=33
-  1137 gosub900:ro=int(rv*5/256):fz=.
-  1140 fori=1to5:gosub900:cs=px(i)+int(rv*3/256)
-  1142 pw(i)=4:ce=cs+pw(i)-1:rf(i)=.
-  1143 zz=i+ro:ifzz>5thenzz=zz-5
-  1145 ifzz=1orzz=3thengosub900:hh=9+int(rv*4/256):goto1151
-  1147 ifzz=2orzz=5thengosub900:hh=3+(rvand1):goto1151
-  1150 gosub900:hh=5+int(rv*4/256)
-  1151 pb(i)=600:ifhh>8thenpb(i)=800
+  1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
+  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys25856:ri=peek(28932)+256*peek(28933):fz=.
+  1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160
+  1142 pw(i)=4:pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
-  1153 ph(i)=hh:forc=cstoce:h(c)=hh:next
-  1155 ford=1to2:ifcs-d>=.thenifhh>8thenh(cs-d)=hh-d
-  1157 ifce+d<40thenifhh>8thenh(ce+d)=hh-d
-  1160 ifcs-d>=.thenifhh<4thenh(cs-d)=hh+d*2
-  1162 ifce+d<40thenifhh<4thenh(ce+d)=hh+d*2
-  1163 ifcs-d>=.thenifhh>=4andhh<=8thenh(cs-d)=hh+int(d/2)
-  1164 ifce+d<40thenifhh>=4andhh<=8thenh(ce+d)=hh+int(d/2)
-  1165 nextd:py(i)=242-hh*8:px(i)=24+cs*8:nexti
-  1175 forc=0to39:ht=h(c):hl=.:hr=.:ifc>.thenhl=h(c-1)
-  1176 ifc<39thenhr=h(c+1)
-  1177 forln=13-htto12:sc=160:ifln=13-htthenifhr>htthensc=108
-  1178 ifln=13-htthenifsc=160thenifhl>htthensc=123
-  1180 pk=sn+ln*40+c:pokepk,sc:gosub900:pokepk+bc,tc:if(rvand3)=1thenpokepk+bc,td
-  1185 ifrv=.thenpokepk,160:pokepk+bc,1
-  1190 nextln:nextc
-  1192 fori=1to5:cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
-  1195 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:nextc
-  1196 pokepk+cs+bc,7:pokepk+ce+bc,7:nexti
+  1153 pb(i)=pb(i)+50*lv-50:py(i)=242-hh*8:px(i)=24+cs*8
+  1160 next:poke679,45:sys30732:gosub986
   1197 fx=px(rz)-3:fm=.:iffx>255thenfm=48:fx=fx-256
   1198 fh=67+fm:fy=py(rz)-5:gosub1210
   1200 poke56295,14:poke34791,160:print"{home}":return
@@ -198,7 +145,7 @@
   1270 getz$
   1280 ifz$="{f1}"thenpoke33792,160:poke55296,0:goto200
   1290 ifz$="{f7}"then20
-  1300 ifz$="{home}"thenprintrv$;:stop
+  1300 ifz$="{home}"thensys27907:printrv$;:stop
   1310 goto1270
  1320 pokes+4,128:forss=1to4:pokev+42+ss,7:next:pp=int(pp):pr=pp+12:pl=pp-12:cr=1
  1325 pokepn+4,203:pokepn+5,213:pokepn+6,223:pokepn+7,233
@@ -210,15 +157,15 @@
  1370 pokev+16,xb:pokev+14,pl:pokev+13,po+10:pokev+8,pl:pokev+11,po-10:pokev+21,252
   1380 pokev+28,240:pokev+37,11:pokev+38,2:pokev+39,0:pokev+40,0
   1390 forex=203to212:pokepn+4,ex:pokepn+5,ex+10:pokepn+6,ex+20:pokepn+7,ex+30
-  1400 pokes+24,212-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys17420:nextex
-  1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+21,12
+  1400 pokes+24,228-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
+  1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+3,12:pokev+21,12
   1420 goto710
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";
-  1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(17);"score";pt;:printtab(32);nm;"lems";
+  1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(11);"lv";lv;tab(17);"score";pt;:printtab(32);nm;"lems";
   1515 ifamthenprint"{home}{rvon}{lblu} attract "
   1520 return
   1700 pokepn+6,251:pokev+12,pp:pokev+13,po:pokev+45,15
-  1705 pokev+21,peek(v+21)or64:poke679,10:sys17420:return
+  1705 pokev+21,peek(v+21)or64:poke679,10:sys30732:return
   1900 rem crash post-mortem: exactly one line, cause or consequence, by rng
   1902 cr=.:gosub900:ifrv<128goto1914
   1903 cv=abs(int(m2)):ch=abs(hm)
@@ -233,35 +180,42 @@
   1918 xz=.:a$="{yel}"+q$:gosub982:return
   1920 rem random demo pad; every fourth approach deliberately misses to the left
   1922 gosub900:al=1+int(rv*5/256)
-  1923 ifal=akthenal=al+1:ifal>5thenal=1
-  1924 ak=al:iffe<400thenifrf(rz)thenal=rz
+  1923 ifal=akorpw(al)=.thenal=al+1+5*(al>4):goto1923
+  1924 ak=al:iffe<600thenifrf(rz)thenal=rz
   1925 tx=px(al)+4:af=(af+1)and3:ifaf=.thentx=px(al)-16
-  1926 ap=.:return
-  1950 rem float autopilot: cross high, release into a dive, then one late burn
-  1952 ifz$<>""or(jvand31)<>31orpeek(653)then20
-  1953 ae=tx-pp:ife2thenae=ae-256
-  1954 aa=abs(ae):ag=py(al)-po:ifag<1thenag=1
-  1955 ifap=.thenifaa<=90thenifag<=(m2-3)*(m2+8)/24+4thenap=1
-  1956 av=60:ifapthenav=3
-  1957 ifap=.thenifaa>90thenifpo>60thenav=.
-  1958 ah=int(sqr(8*aa))
-  1959 ifaa>90then1963
-  1960 ab=int(aa*m2/(5*ag)):ifm2<1thenab=16
-  1961 ifab<5thenab=5
-  1962 ifab<ahthenah=ab
-  1963 ifah>16thenah=16
-  1964 ifaa<6thenah=.
-  1965 ifae<.thenah=-ah
-  1966 ifm2<-2thenah=hm
-  1967 jt=16:ifm2>avthenjt=.
-  1968 jv=15+jt:dh=ah-hm
-  1969 ifdh>.thenifp<>188thenjv=7+jt:goto170
-  1970 ifdh>.thenjv=15:goto170
-  1971 ifdh<.thenifp<>194thenjv=11+jt:goto170
-  1972 ifdh<.thenjv=15:goto170
-  1973 ifp=188orp=189thenjv=11+jt:goto170
-  1974 ifp<>187thenjv=7+jt
-  1975 goto170
+  1926 ap=.:wo=.:return
+  1930 rem dive leg: run for a point 80 pixels beside the pad, timed to the fall
+  1932 av=14:ifpo>=98thenav=2
+  1934 jn=ae+wo:aa=abs(jn):ah=int(sqr(8*aa)):ifaa<3thenah=.
+  1936 ifjn*ae>.thenah=16:ifpo<97thenah=int(aa*m2/(5*(98-po))):ifah<6thenah=6
+  1938 ifjn*ae<=.thenifaa<28thenjn=ae:ah=1
+  1940 goto1966
+  1950 rem float autopilot: dive beside the pad, j-hook up over it, one late burn
+  1951 ifz$<>""or(jvand31)<>31orpeek(653)then20
+  1952 ae=tx-pp:ife2thenae=ae-256
+  1953 ifwo<>.then1956
+  1954 wo=80:ifae>=.thenwo=-80
+  1955 iftx+wo<31ortx+wo>309thenwo=-wo
+  1956 aa=abs(ae):ag=py(al)-po:ifag<1thenag=1
+  1957 ifap=.thenifpo>=98thenifaa<84thenap=1
+  1958 ifap=1thenifaa<3thenifabs(hm)<2thenap=2
+  1959 ifap=2thenifag<=(m2-3)*(m2+8)/24+4thenap=3
+  1960 ifap=.then1930
+  1961 jn=ae:av=60:ah=int(sqr(8*aa)):ifaa<3thenah=.
+  1962 ifap=1thenav=-9:ifpo<=50thenav=.
+  1963 ifap=1thenifah>6thenah=6
+  1964 ifap=3thenav=3
+  1966 ifah>16thenah=16
+  1967 ifjn<.thenah=-ah
+  1968 jt=16:ifm2>avthenjt=.
+  1969 jv=15+jt:dh=ah-hm
+  1970 ifdh>.thenifp<>188thenjv=7+jt:goto170
+  1971 ifdh>.thenjv=15:goto170
+  1972 ifdh<.thenifp<>194thenjv=11+jt:goto170
+  1973 ifdh<.thenjv=15:goto170
+  1974 ifp=188orp=189thenjv=11+jt:goto170
+  1975 ifp<>187thenjv=7+jt
+  1976 goto170
   1980 ifz$="{rght}"thenjv=(jvand16)+7
   1982 ifz$="{down}"thenjv=(jvand16)+11
   1984 return

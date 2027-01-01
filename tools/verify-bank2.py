@@ -10,6 +10,7 @@ the offending register or address instead of only the expectation.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import socket
@@ -22,10 +23,11 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from vice_monitor import ViceMonitor
+import terrain_model
+from vice_monitor import ViceMonitor, finish_position_update
 
 TITLE_NEEDLES = ("press f7 to start",)
-FLIGHT_NEEDLES = ("vel", "fuel", "horz")
+FLIGHT_NEEDLES = ("vel", "fuel", "hor")
 ATTRACT_NEEDLE = "attract"
 F7 = b"\x88"
 F1 = b"\x85"
@@ -34,11 +36,24 @@ CURSOR_DOWN = b"\x11"
 PAUSE_TILE = 134
 PAUSE_COLOR = 7
 UNPAUSED_TILE = 160
-# Procedural terrain paints reverse-video spaces (screen code 160) across the
-# lower rows and pad surfaces as screen code 100 with a green (5) body flanked by
-# grey (7) edge cells in colour RAM. Pads are placed by the RNG each game, so the
-# harness proves the pads are *rendered* rather than asserting fixed positions.
-TERRAIN_TILE = 160
+# Procedural terrain paints the lunar glyphs of tools/make-title-charset.py
+# (codes 192-231 plus crater 251) across the lower rows, and pad surfaces as
+# screen code 100 with a green (5) body flanked by yellow (7) edge cells in
+# colour RAM. Pads are placed by the RNG each game, so the harness proves the
+# pads are *rendered* rather than asserting fixed positions.
+TERRAIN_TILES = frozenset(range(192, 232)) | {251}
+# Stars share the background with the terrain, so they latch $D01F like any other
+# character. Line 630 ignores collisions until the lander is below Y 120, whose
+# top edge is in character row 8, so stars are only safe in rows 0-7.
+STAR_TILES = frozenset((248, 250))
+STAR_LAST_ROW = 7
+# src/dials.s draws the dashboard over whatever stars fall behind it. Each dial has
+# twelve glyphs of its own, and the needle is inverted into them.
+DASHBOARD = [(row, column) for row in range(1, 6) for column in range(28, 40)]
+DIAL_CODE = 64
+DIAL_BYTES = 96
+READING_ROW = 4
+READING_COLUMNS = {"vel": (28, 31), "fuel": (32, 36), "hor": (37, 40)}
 PAD_SURFACE_TILE = 100
 PAD_BODY_COLOR = 5
 PAD_EDGE_COLOR = 7
@@ -50,20 +65,78 @@ PAD_EDGE_COLOR = 7
 # its palette, applied to the flag. The mast and base sit on the front sprite
 # against black sky, so the front sprite has to be the lighter of the pair, and
 # neither colour may be 11 or 12 because the terrain is painted in those greys.
-# The soundtrack belongs to the title screen alone. SYS 16896 points $0314 at
-# the player loaded at $4200; SYS 16899 restores the KERNAL vector, so flight
-# and attract mode leave the SID to the engine and explosion effects.
-MUSIC_START = 0x4200
-MUSIC_END = 0x4400
+# The soundtrack belongs to the title screen alone. SYS 26880 points $0314 at
+# the player loaded at $6900; SYS 26883 restores the KERNAL vector. SYS 27904 then
+# hooks src/sound.s for flight and attract mode: jingles, and an ambience that
+# leaves voice 1 to the engine, explosion and typing click.
+SOUND_START = 0x6D00
+SOUND_PLAYING = SOUND_START + 12
+SOUND_EVENT = SOUND_START + 13
+LEVEL_UP_NOTES = 5
+CRASH_NOTES = 10
+TERRAIN_START = 0x7100
+DIALS_START = 0x6500
+# src/dirge.s, the game-over music. Its third byte group is the "still playing" flag.
+DIRGE_START = 0x6200
+DIRGE_PLAYING = DIRGE_START + 6
+# The high score outlives CLR here: low, middle, high byte.
+SAVED_HIGH_SCORE = 0x7710
+MUSIC_START = 0x6900
+MUSIC_END = 0x6D00
+RNG_START = 0x7800
+# src/title.s owns the title's interrupt and hands the music its turns. Behind its
+# three entry points it keeps the vector it replaced and its packed streams.
+TITLE_START = 0x8000
+TITLE_OLD_VECTOR = TITLE_START + 9
+TITLE_STREAMS = TITLE_START + 11
+TITLE_PICTURE = 0xE000
+TITLE_POINTERS = 0xFFF8
+# Sprites in the picture's VIC bank: lander, flame (three shapes), corner glint,
+# black backing for the cabin windows, command module.
+TITLE_SHAPE = 0xE4
+TITLE_ENABLE = (0xDF, 0xFF)     # the glint, sprite 5, comes and goes
+RNG_TABLE = 0x7C00
+# Module addresses are bare decimals in BASIC, so a module that moved without its
+# callers would jump into empty RAM, and a stale table base would quietly feed
+# the terrain generator constant bytes instead of random ones.
+MODULE_CALLS = {
+    20: f"sys{SOUND_START + 3}:sys{DIRGE_START + 3}:clr",
+    50: f"hs=peek({SAVED_HIGH_SCORE})",
+    960: f"sys{SOUND_START + 3}:sys{DIRGE_START}",
+    965: f"peek({DIRGE_PLAYING})",
+    967: f"sys{DIRGE_START + 3}",
+    970: f"sys{SOUND_START}",
+    30: f"sys{RNG_START}:sys{TITLE_START}:sys{MUSIC_START}"
+    f":gosub1020:sys{TITLE_START + 6}:sys{MUSIC_START + 3}"
+    f":sys{SOUND_START}:gosub990",
+    40: f"rb={RNG_TABLE}:",
+    1020: f"sys{TITLE_START + 3}",
+    1072: f"sl=peek({MUSIC_START + 6})+peek({MUSIC_START + 7})*256",
+    600: f"poke{DIALS_START + 6},fv+128:poke{DIALS_START + 7},hm+128:fv=int(fe/256)"
+    f":poke{DIALS_START + 9},fv:poke{DIALS_START + 8},fe-fv*256:sys{DIALS_START + 3}",
+    770: f"ifcrthensys{SOUND_START + 9}:gosub1900",
+    982: f"ck=peek({SOUND_PLAYING})",
+    1100: f"iflv>1thensys{SOUND_START + 6}",
+    1103: f"sys{RNG_START + 3}:poke{TERRAIN_START + 3},lv+(lv>255)*(lv-255)"
+    f":sys{TERRAIN_START}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
+    1110: f"hh=peek({TERRAIN_START + 5}+i):cs=peek({TERRAIN_START + 10}+i)",
+}
+MODULE_ENTRIES = {
+    SOUND_START, SOUND_START + 3, SOUND_START + 6, SOUND_START + 9,
+    TITLE_START, TITLE_START + 3, TITLE_START + 6,
+    DIRGE_START, DIRGE_START + 3,
+    TERRAIN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+}
 TITLE_D018 = 0x12
+FLIGHT_D018 = 0x12
 TITLE_CHARSET_ADDRESS = 0x8800
+CHARSET_END = 0x8FFF
 # MEMSIZ must stay at $A000 on the title as well as in flight. Lowering it to
 # the title character page put the top of the descending string heap at $87FF,
 # straight over the sprite pointers at $87F8-$87FF, so the forced collection in
 # line 840 rewrote them the first time a round ended. The heap is kept clear of
 # $8800 by that collection instead, not by a MEMSIZ guard.
 FLIGHT_MEMSIZ = 0xA000
-TITLE_SPRITE_POINTERS = [187, 246, 253, 254, 243, 245, 195, 244]
 # The lander graphic fills its 24-pixel sprite, so its centre sits half a sprite
 # right of the $D000 value the landing verdict reads.
 SPRITE_CENTRE_OFFSET = 12
@@ -254,6 +327,19 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         "flag_block_bank2_address": f"${flag_block_bank2:04X}",
     }
 
+    if args.title_prg is not None:
+        embedded = {}
+        for path in (args.title_prg, args.title_art_prg):
+            address, body = load_prg(path)
+            start = address - full_addr
+            embedded[hexrange(address, len(body))] = full[start : start + len(body)] == body
+        report.check(
+            "static.title_module_embedded",
+            load_prg(args.title_prg)[0] == TITLE_START and all(embedded.values()),
+            embedded,
+            f"title code at ${TITLE_START:04X} and its picture, both byte for byte",
+        )
+
     if args.title_charset is not None:
         charset_addr, charset = load_prg(args.title_charset)
         charset_offset = charset_addr - full_addr
@@ -405,7 +491,7 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         report.equal(
             "static.rng_cpu_side_load_range",
             hexrange(rng_addr, len(rng)),
-            "$4400-$4BFF",
+            f"${RNG_START:04X}-${RNG_TABLE + 0x3FF:04X}",
         )
         report.check(
             "static.rng_clear_of_code_and_sprites",
@@ -421,15 +507,23 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             f"covers {layout['rng']}",
         )
     if args.music_prg is not None:
+        dirge_addr, dirge = load_prg(args.dirge_prg)
+        layout["dirge"] = hexrange(dirge_addr, len(dirge))
+        dials_addr, dials = load_prg(args.dials_prg)
+        layout["dials"] = hexrange(dials_addr, len(dials))
         music_addr, music = load_prg(args.music_prg)
         layout["music"] = hexrange(music_addr, len(music))
-        layout["code_growth_ceiling"] = f"${music_addr - 1:04X}"
-        layout["code_headroom_bytes"] = music_addr - 1 - code_end
+        terrain_addr, terrain = load_prg(args.terrain_prg)
+        layout["terrain"] = hexrange(terrain_addr, len(terrain))
+        sound_addr, sound = load_prg(args.sound_prg)
+        layout["sound"] = hexrange(sound_addr, len(sound))
+        layout["code_growth_ceiling"] = f"${dirge_addr - 1:04X}"
+        layout["code_headroom_bytes"] = dirge_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            music_addr - 1 > original_addr,
-            f"ceiling ${music_addr - 1:04X} (music start - 1), old sprite start "
+            dirge_addr - 1 > original_addr,
+            f"ceiling ${dirge_addr - 1:04X} (dirge start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -437,12 +531,16 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < music_addr
-                and music_addr + len(music) - 1 < rng_addr
+                code_end < dirge_addr == DIRGE_START
+                and dirge_addr + len(dirge) - 1 < dials_addr == DIALS_START
+                and dials_addr + len(dials) - 1 < music_addr == MUSIC_START
+                and music_addr + len(music) - 1 < sound_addr == SOUND_START
+                and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
+                and terrain_addr + len(terrain) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < music ${music_addr:04X} < "
+                f"code end ${code_end:04X} < dirge ${dirge_addr:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, music $4200, rng $4400, sprites $AE7C in ascending order",
+                "code, dials $6500, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
             )
     if args.filler is not None:
         start, end, value = args.filler
@@ -499,6 +597,23 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
     the craft and the centre bonus at line 740 is unreachable.
     """
     variant = source_lines(args.bank2_source)
+
+    calls_differ = [
+        line
+        for line, expected in MODULE_CALLS.items()
+        if expected not in _normalize(variant.get(line, ""))
+    ]
+    stray_calls = sorted(
+        {int(n) for text in variant.values() for n in re.findall(r"sys(\d+)", text)}
+        - MODULE_ENTRIES
+    )
+    report.check(
+        "static.basic_calls_match_module_addresses",
+        not calls_differ and not stray_calls,
+        {"differing_lines": calls_differ, "unknown_sys_targets": stray_calls},
+        f"dials at ${DIALS_START:04X}, sound at ${SOUND_START:04X}, terrain at ${TERRAIN_START:04X}, music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
+        f"${RNG_TABLE:04X}, and no SYS to any other address",
+    )
 
     # (line, substring that must appear once whitespace is removed)
     required = {
@@ -604,9 +719,35 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         "every generated landing pad is exactly four character cells wide",
     )
 
+    progression = {
+        831: "lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188",
+        837: "pokev+1,28:pokev+3,28:pokev+13,28",
+        970: "lv=1:gosub986:gosub1100:goto840",
+        1410: "pokev+1,12:pokev+3,12:pokev+21,12",
+        1100: "a$=\"{lgrn}level\"+str$(lv):gosub987",
+        1103: "poke28931,lv+(lv>255)*(lv-255)",
+        1110: "pw(i)=.:rf(i)=.:ifhh=.then1160",
+        1160: "next:poke679,45:sys30732:gosub986",
+        1153: "pb(i)=pb(i)+50*lv-50",
+        1923: "ifal=akorpw(al)=.then",
+    }
+    progression_diff = [
+        line
+        for line, expected in progression.items()
+        if _normalize(expected) not in _normalize(variant.get(line, ""))
+    ]
+    report.check(
+        "progression.source_rules",
+        not progression_diff,
+        {"differing": progression_diff},
+        "level step, level message shown while drawing, off-screen lander parking, "
+        "restart at level 1, pad thinning, "
+        "pad value step, and a demo that never targets a missing pad",
+    )
+
     planned_miss = {
         1925: "tx=px(al)+4:af=(af+1)and3:ifaf=.thentx=px(al)-16",
-        1926: "ap=.:return",
+        1926: "ap=.:wo=.:return",
     }
     planned_miss_diff = [
         line
@@ -673,6 +814,7 @@ class Session:
         pointer_base: int | None = None,
         shot_prefix: str | None = None,
         control_port_io: bool = False,
+        warp: bool = False,
     ):
         self.args = args
         self.prg = prg if prg is not None else args.prg
@@ -700,6 +842,8 @@ class Session:
         ]
         if control_port_io:
             command.extend(("-controlport2device", "37"))
+        if warp:
+            command.append("-warp")
         command.extend(("-autostart", str(self.prg.resolve())))
         self.log = args.log.open("ab")
         self.vice = subprocess.Popen(
@@ -948,7 +1092,87 @@ def music_irq_installed(session: Session) -> tuple[bool, str]:
     assert session.monitor is not None
     raw = session.monitor.memory_paused(0x0314, 0x0315)
     vector = raw[0] | raw[1] << 8
+    if TITLE_START <= vector < TITLE_START + 0x400:
+        raw = session.monitor.memory_paused(TITLE_OLD_VECTOR, TITLE_OLD_VECTOR + 1)
+        vector = raw[0] | raw[1] << 8
     return MUSIC_START <= vector < MUSIC_END, f"${vector:04X}"
+
+
+def pause_in_lines(session: Session, first: int, last: int) -> bytes:
+    """Stop the machine while the beam is in these raster lines; return $D000-$D02E."""
+    monitor = session.monitor
+    assert monitor is not None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        vic = monitor.memory_paused(0xD000, 0xD02E)
+        if not vic[0x11] & 0x80 and first <= vic[0x12] <= last:
+            return vic
+        # VICE answers between frames, so step on by a few raster lines at a time.
+        monitor.advance_instructions(150)
+    raise TimeoutError(f"never stopped in raster lines {first}-{last}")
+
+
+def check_title_picture(session: Session, report: Report) -> None:
+    """The painted half of the title: registers, memory, sprites and the split."""
+    monitor = session.monitor
+    assert monitor is not None
+    vic = pause_in_lines(session, 60, 190)
+    bank = monitor.memory_paused(0xDD00, 0xDD00)[0] & 3
+    pointers = list(monitor.memory_paused(TITLE_POINTERS, TITLE_POINTERS + 7, session.ram))
+    report.equal(
+        "title.picture_registers",
+        {"bank": bank, "d011": vic[0x11], "d016": vic[0x16] & 0x1F, "d018": vic[0x18] & 0xFE},
+        {"bank": 0, "d011": 0x3B, "d016": 0x18, "d018": 0xF8},
+    )
+    report.check(
+        "title.picture_sprites",
+        vic[0x15] in TITLE_ENABLE
+        and pointers[:4] == list(range(TITLE_SHAPE, TITLE_SHAPE + 4))
+        and TITLE_SHAPE + 4 <= pointers[4] <= TITLE_SHAPE + 6
+        and TITLE_SHAPE + 7 <= pointers[5] <= TITLE_SHAPE + 8
+        and pointers[6:] == [TITLE_SHAPE + 9, TITLE_SHAPE + 10],
+        {"pointers": pointers, "enabled": f"${vic[0x15]:02X}"},
+        "lander, flame, glint, window backing and command module shapes",
+    )
+    art_addr, art = load_prg(session.args.title_art_prg)
+    _, code = load_prg(session.args.title_prg)
+    offset = TITLE_STREAMS - TITLE_START
+    stream = (code[offset] | code[offset + 1] << 8) - art_addr
+    expected = load_title_tool().uncrunch(art[stream:])
+    resident = monitor.memory_paused(
+        TITLE_PICTURE, TITLE_PICTURE + len(expected) - 1, session.ram
+    )
+    monitor.resume()
+    report.check(
+        "title.picture_unpacked_intact",
+        resident == expected,
+        f"{sum(a != b for a, b in zip(resident, expected))} of {len(expected)} bytes differ",
+        "bitmap and sprite shapes as tools/make-title-picture.py packed them",
+    )
+    # Character row 19 is black in both modes. Anything in it means the change from
+    # picture to text showed.
+    frames, torn = 120, 0
+    for _ in range(frames):
+        width, _, pixels, geometry = monitor.display()
+        monitor.resume()
+        top = (geometry["y_offset"] + 151) * width
+        torn += len(set(pixels[top : top + 8 * width])) != 1
+        time.sleep(0.01)
+    report.check(
+        "title.split_never_shows",
+        torn == 0,
+        f"{torn} of {frames} frames",
+        "row 19 black in every sampled frame",
+    )
+
+
+def load_title_tool() -> Any:
+    path = Path(__file__).with_name("make-title-picture.py")
+    spec = importlib.util.spec_from_file_location("make_title_picture", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def check_title(session: Session, report: Report) -> None:
@@ -978,25 +1202,18 @@ def check_title(session: Session, report: Report) -> None:
         "title.music_irq_installed",
         installed,
         {"irq_vector": vector},
-        f"$0314 inside the music player ${MUSIC_START:04X}-${MUSIC_END - 1:04X}",
+        f"$0314, or the vector src/title.s passes on to, inside the music player "
+        f"${MUSIC_START:04X}-${MUSIC_END - 1:04X}",
     )
+    check_title_picture(session, report)
+    # Stay stopped in the text panel, below the picture, for the next two checks.
+    pause_in_lines(session, 212, 230)
     check_registers(session, report, "title", TITLE_D018)
     check_character_source(session, report)
     assert session.monitor is not None
-    title_pointers = list(
-        session.monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
-    )
-    title_enable = session.monitor.memory_paused(0xD015, 0xD015)[0]
     title_memsiz_raw = session.monitor.memory_paused(0x37, 0x38)
     title_memsiz = title_memsiz_raw[0] | title_memsiz_raw[1] << 8
-    report.equal("title.tableau_sprite_pointers", title_pointers, TITLE_SPRITE_POINTERS)
     report.equal("title.memsiz_clear_of_sprite_pointers", title_memsiz, FLIGHT_MEMSIZ)
-    report.check(
-        "title.tableau_sprites_enabled",
-        title_enable in (COAST_ENABLE, THRUST_ENABLE),
-        f"$D015=${title_enable:02X}",
-        f"title tableau keeps sprites 0-5 and 7 active, with sprite 6 pulsing ({COAST_ENABLE} or {THRUST_ENABLE})",
-    )
     check_rendered_pixels(session, report, "title")
     session.snapshot("title")
     report.facts["title_screen"] = [line for line in screen if line.strip()]
@@ -1021,9 +1238,17 @@ def trigger_attract(session: Session) -> list[str]:
 
 
 def sprites_enabled(session: Session) -> int:
-    """Read $D015 at this instant, then let the emulator run on."""
+    """Read $D015 two frames from now, then let the emulator run on.
+
+    The title switches its sprites on in the first frame after its text appears.
+    """
     monitor = session.monitor
     assert monitor is not None
+    for _ in range(2):
+        pause_in_lines(session, 60, 190)
+        monitor.resume()
+        pause_in_lines(session, 212, 230)
+        monitor.resume()
     mask = monitor.memory_paused(0xD015, 0xD015)[0]
     monitor.resume()
     return mask
@@ -1041,12 +1266,94 @@ def status_values(screen: list[str]) -> tuple[int | None, int | None, int | None
     )
 
 
+def expected_pads(level: int) -> int:
+    """Pads offered at a level: src/terrain.s drops one at level 3 and one at 5."""
+    return 5 - (level > 2) - (level > 4)
+
+
+def ground_state(session: Session) -> dict[str, Any]:
+    """Level shown in the status bar, plus the terrain and its pads."""
+    codes = session.screen_codes()
+    match = re.search(r"\blv\s*(\d+)", decode_screen(codes)[24])
+    ground = codes[12 * 40 : 24 * 40]
+    pads = len(re.findall(bytes((PAD_SURFACE_TILE,)) + b"+", ground))
+    return {
+        "level": int(match.group(1)) if match else None,
+        "pads": pads,
+        "ground": ground,
+    }
+
+
+def check_progression(rounds: list[dict[str, Any]], report: Report) -> None:
+    """A landing must bring the next level and new ground; a crash neither."""
+    summary = [
+        {key: entry.get(key) for key in ("level", "pads", "landed")}
+        | {"new_ground": index > 0 and entry["ground"] != rounds[index - 1]["ground"]}
+        for index, entry in enumerate(rounds)
+    ]
+    landed = [
+        (before, after)
+        for before, after in zip(rounds, rounds[1:])
+        if after["landed"]
+    ]
+    crashed = [
+        (before, after)
+        for before, after in zip(rounds, rounds[1:])
+        if not after["landed"]
+    ]
+    report.equal("progression.starts_at_level_one", rounds[0]["level"], 1)
+    report.check(
+        "progression.landing_brings_next_level_and_new_ground",
+        bool(landed)
+        and all(
+            after["level"] == (before["level"] or 0) + 1
+            and after["ground"] != before["ground"]
+            for before, after in landed
+        ),
+        summary,
+        "every landing raises the level by one and redraws the terrain",
+    )
+    report.check(
+        "progression.crash_retries_the_same_ground",
+        bool(crashed)
+        and all(
+            after["level"] == before["level"] and after["ground"] == before["ground"]
+            for before, after in crashed
+        ),
+        summary,
+        "a crash keeps both the level and the terrain",
+    )
+    report.check(
+        "progression.pads_thin_out_with_level",
+        all(entry["pads"] == expected_pads(entry["level"] or 0) for entry in rounds),
+        summary,
+        "5 pads at levels 1-2, 4 at levels 3-4, 3 from level 5",
+    )
+    report.facts["progression"] = summary
+
+
+def pull_up(track: list[tuple[int, int]]) -> int:
+    """Pixels climbed after the bottom of a dive while travelling sideways."""
+    if not track:
+        return 0
+    low_x, low_y = track[0]
+    climb = 0
+    for x, y in track:
+        if y > low_y:
+            low_x, low_y = x, y
+        elif abs(x - low_x) >= 20:
+            climb = max(climb, low_y - y)
+    return climb
+
+
 def check_attract(args: argparse.Namespace, report: Report) -> None:
     """Trigger demo mode deterministically and observe its real flight outcomes."""
     session = Session(
         args,
         shot_prefix=f"{args.shot_prefix}-attract",
         control_port_io=True,
+        # Five approaches and their level changes take several emulated minutes.
+        warp=True,
     )
     monitor = session.monitor
     assert monitor is not None
@@ -1090,8 +1397,11 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         vic = monitor.memory_paused(0xD000, 0xD02F)
         x = vic[0] + (256 if vic[0x10] & 1 else 0)
         starts.append({"x": x, "score": previous_score, "lems": lems or 0})
-        previous_y = vic[1]
+        rounds = [ground_state(session) | {"landed": None}]
+        descended = False
         attempt_exploded = False
+        track: list[tuple[int, int]] = []
+        pull_ups: list[int] = []
 
         # The bank-2 screen matrix sits inside the string heap's descent path,
         # and BASIC's own collector cannot rescue it: STREND lies below the
@@ -1099,7 +1409,10 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
         # the player before an automatic collection ever triggered. Line 840
         # therefore forces one collection per round. Seed FRETOP next to the
         # screen and require the demo to haul it back.
-        heap_seed = session.screen_base + 0x0500
+        # Flight draws from the character page at $8800-$8FFF, so the seed sits
+        # just above that page: any lower and the harness itself would overwrite
+        # live glyphs.
+        heap_seed = CHARSET_END + 0x0101
         zp = monitor.memory_paused(0x33, 0x38)
         memsiz = zp[4] | zp[5] << 8
         monitor.set_memory(0x33, bytes((heap_seed & 0xFF, heap_seed >> 8)))
@@ -1132,30 +1445,42 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             )[0]
             if (
                 y <= 35
-                and previous_y > 40
+                # The lander is parked off-screen between rounds, so compare with
+                # the whole descent rather than with the previous sample.
+                and descended
                 and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE)
                 and 187 <= player_pointer <= 194
                 and ATTRACT_NEEDLE in "\n".join(screen)
             ):
                 x = vic[0] + (256 if vic[0x10] & 1 else 0)
                 if x == starts[-1]["x"]:
-                    previous_y = y
-                    time.sleep(0.005)
+                    time.sleep(0.01)
                     continue
                 current_score = score if score is not None else previous_score
                 if not attempt_exploded and current_score > previous_score:
                     successes += 1
+                rounds.append(ground_state(session) | {"landed": not attempt_exploded})
+                monitor.resume()
                 starts.append(
                     {"x": x, "score": current_score, "lems": lems or 0}
                 )
                 previous_score = current_score
                 attempt_exploded = False
-            previous_y = y
-            time.sleep(0.005)
+                descended = False
+                pull_ups.append(pull_up(track))
+                track = []
+            elif y > 40 and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE):
+                descended = True
+                track.append((vic[0] + (256 if vic[0x10] & 1 else 0), y))
+            # Under warp this samples about every 0.2 emulated seconds; a spawn
+            # or an explosion stays in view for at least one.
+            time.sleep(0.01)
 
         session.snapshot("outcome")
         monitor.inject_paused(CURSOR_RIGHT)
-        final_title = session.wait_for_screen(TITLE_NEEDLES, 20.0)
+        # The key can arrive during a level change, which reads no input until
+        # the new ground is drawn; allow for that on a busy host.
+        final_title = session.wait_for_screen(TITLE_NEEDLES, 60.0)
         raw = monitor.memory_paused(0x37, 0x38)
         title_memsizes["final_exit"] = raw[0] | raw[1] << 8
         monitor.resume()
@@ -1198,6 +1523,7 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             {"successful_landings": successes, "explosions": explosions, "starts": starts},
             "at least two score-advancing flights without an explosion",
         )
+        check_progression(rounds, report)
         report.check(
             "attract.fourth_approach_demonstrates_failure",
             len(starts) >= 5 and explosions >= 1,
@@ -1211,6 +1537,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             {"bonus_message_seen": bonus_seen, "starts": starts},
             "a centre-bonus message during the demo, proving the autopilot "
             "aims at the middle of the pad rather than its edge",
+        )
+        report.check(
+            "attract.approaches_pull_up_in_a_j_hook",
+            sum(climb >= 10 for climb in pull_ups) >= 2,
+            {"pixels_climbed": pull_ups},
+            "at least two approaches that dive, then climb 10 pixels or more "
+            "while still travelling sideways",
         )
         report.check(
             "attract.music_irq_uninstalled",
@@ -1234,6 +1567,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             "string allocations never descend into the screen matrix",
         )
         report.check(
+            "strings.heap_clear_of_character_page",
+            heap_low > CHARSET_END,
+            f"lowest FRETOP ${heap_low:04X}, character page "
+            f"${TITLE_CHARSET_ADDRESS:04X}-${CHARSET_END:04X}",
+            "string allocations never descend into the live flight glyphs",
+        )
+        report.check(
             "attract.final_input_exit_returns_to_title",
             all(needle in final_title_text for needle in TITLE_NEEDLES),
             [line for line in final_title if line.strip()],
@@ -1250,14 +1590,13 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             [line for line in reentry_flight if line.strip()],
             "F7 from an attract-returned title reaches the flight HUD",
         )
-        # The title deliberately reclaims all eight sprites for its animated
-        # tableau.  A title re-entered from flight must establish that mask,
-        # rather than inheriting a frozen flight or explosion mask.
+        # The title uses its own sprites. A title re-entered from flight must
+        # establish their mask, not inherit a frozen flight or explosion mask.
         report.check(
-            "title.tableau_reestablished_after_flight",
-            all(mask in (COAST_ENABLE, THRUST_ENABLE) for mask in title_sprites.values()),
+            "title.sprites_reestablished_after_flight",
+            all(mask in TITLE_ENABLE for mask in title_sprites.values()),
             {name: f"${mask:02X}" for name, mask in title_sprites.items()},
-            f"$D015={COAST_ENABLE} or {THRUST_ENABLE} on every title re-entry",
+            f"$D015={TITLE_ENABLE[0]} or {TITLE_ENABLE[1]} on every title re-entry",
         )
         report.facts["attract"] = {
             "starts": starts,
@@ -1295,7 +1634,36 @@ def check_flight(session: Session, report: Report) -> None:
         "flight.music_irq_uninstalled",
         not installed,
         {"irq_vector": vector},
-        "$0314 restored to the KERNAL handler, so the title tune is silent",
+        "$0314 outside the music player, so the title tune is silent",
+    )
+    report.check(
+        "flight.sound_irq_installed",
+        SOUND_START <= int(vector[1:], 16) < TERRAIN_START,
+        {"irq_vector": vector},
+        f"$0314 inside the sound module ${SOUND_START:04X}-${TERRAIN_START - 1:04X}",
+    )
+    vic = monitor.memory_paused(0xD000, 0xD02E)
+    sprites = {"outline": vic[1], "fill": vic[3], "exhaust": vic[13]}
+    report.check(
+        "flight.no_lander_left_by_the_title",
+        max(sprites.values()) < 50,
+        sprites,
+        "lander sprites above the screen until the first frame places them",
+    )
+    report.equal(
+        "flight.title_registers_released",
+        {
+            "d011": vic[0x11] & 0x7F, "d016": vic[0x16] & 0x1F, "raster_irq": vic[0x1A] & 1,
+            "multicolour": vic[0x1C], "expanded": vic[0x17] | vic[0x1D],
+        },
+        {"d011": 0x1B, "d016": 8, "raster_irq": 0, "multicolour": 0, "expanded": 0},
+    )
+    sid = monitor.memory_paused(0xD400, 0xD418)
+    report.check(
+        "flight.ambience_stays_at_its_lowest_level",
+        sid[0x14] >> 4 == 1 and sid[0x0D] >> 4 == 0 and sid[0x18] & 0x10 == 0x10,
+        {"voice3_sr": sid[0x14], "voice2_sr": sid[0x0D], "volume": sid[0x18]},
+        "drone sustain 1 of 15, pings with no sustain, low-pass left on",
     )
     check_registers(session, report, "flight")
     pointers = list(monitor.memory_paused(session.pointer_base, session.pointer_base + 7))
@@ -1328,6 +1696,7 @@ def check_flight(session: Session, report: Report) -> None:
         pointers[FLAG_POINTER_INDEX],
         FLAG_SLOT,
     )
+    finish_position_update(monitor)
     vic = monitor.memory_paused(0xD000, 0xD02F)
     enable = vic[0x15]
     report.check(
@@ -1421,7 +1790,7 @@ def check_flight(session: Session, report: Report) -> None:
     }
 
     colors = list(monitor.memory_paused(0xD800, 0xDBE7))
-    # Terrain is drawn with reverse-video spaces, which decode to blanks, so
+    # Terrain is drawn with custom glyphs, which decode to blanks, so
     # measure the raw screen codes instead of the decoded text.
     codes = session.screen_codes()
     terrain = [
@@ -1435,6 +1804,75 @@ def check_flight(session: Session, report: Report) -> None:
         terrain,
         "at least 8 rows from row 12 down holding non-space screen codes",
     )
+
+    # Every cell from a column's first rock or pad tile down to the status bar
+    # must be a lunar glyph; a gap would be a hole in the collision surface.
+    strays: list[list[int]] = []
+    slopes = 0
+    for col in range(40):
+        column = [codes[row * 40 + col] for row in range(12, 24)]
+        top = next((i for i, code in enumerate(column) if code != 32), None)
+        if top is None:
+            strays.append([12, col, 32])
+            continue
+        slopes += column[top] in range(222, 229)
+        strays.extend(
+            [12 + i, col, code]
+            for i, code in enumerate(column)
+            if i >= top and code not in TERRAIN_TILES and code != PAD_SURFACE_TILE
+        )
+    report.check(
+        "flight.surface_is_unbroken_lunar_glyphs",
+        not strays and slopes >= 4,
+        {"stray_cells": strays[:6], "sloped_columns": slopes},
+        "all 40 columns solid from crest to status bar, at least 4 sloped",
+    )
+    stars = [
+        divmod(index, 40)
+        for index, code in enumerate(codes[:1000])
+        if code in STAR_TILES
+    ]
+    report.check(
+        "flight.stars_clear_of_collision_rows_and_hud",
+        len(stars) >= 10
+        and all(r <= STAR_LAST_ROW and (r, c) not in DASHBOARD for r, c in stars),
+        {
+            "stars": len(stars),
+            "lowest_row": max((r for r, _ in stars), default=None),
+            "on_the_dashboard": [cell for cell in stars if cell in DASHBOARD],
+        },
+        f"at least 10 stars, none below row {STAR_LAST_ROW} or on the "
+        "dashboard",
+    )
+    if session.args.title_charset is not None:
+        charset_addr, charset = load_prg(session.args.title_charset)
+        resident = monitor.memory_paused(
+            charset_addr, charset_addr + len(charset) - 1, session.ram
+        )
+        report.check(
+            "flight.glyph_page_intact",
+            not glyph_page_changes(resident, charset),
+            glyph_page_changes(resident, charset)[:8],
+            f"${charset_addr:04X}-${charset_addr + len(charset) - 1:04X} identical "
+            f"to {session.args.title_charset.name}, apart from the dial faces",
+        )
+        check_dials(session, report, charset_addr, charset)
+
+    # The reference model rebuilds the ground from the same random bytes and level.
+    if session.args.title_charset is not None:
+        expected = terrain_model.generate(
+            monitor.memory_paused(RNG_TABLE, RNG_TABLE + 0x3FF),
+            ground_state(session)["level"] or 0,
+            terrain_model.load_lookup(session.args.title_charset),
+        )
+        wrong = terrain_model.differences(expected, codes, bytes(colors))
+        report.check(
+            "flight.ground_matches_reference_model",
+            not wrong,
+            {"different_cells": len(wrong), "sample": wrong[:4]},
+            "every rock, slope, crater, pad and star cell as tools/terrain_model.py "
+            "draws it",
+        )
 
     # Pads are the RNG-placed runs of the pad-surface tile (100). Their exact
     # columns vary per game, so group contiguous runs and prove each carries the
@@ -1481,7 +1919,7 @@ def check_flight(session: Session, report: Report) -> None:
             "well_formed": len(well_formed),
             "sample": well_formed[0] if well_formed else None,
         },
-        "at least 3 four-cell pads with a green (5) body flanked by grey (7) edges",
+        "at least 3 four-cell pads with a green (5) body flanked by yellow (7) edges",
     )
     report.check(
         "flight.hud_row_present",
@@ -1493,6 +1931,84 @@ def check_flight(session: Session, report: Report) -> None:
     check_rendered_pixels(session, report, "flight")
     session.snapshot("flight")
     report.facts["flight_screen"] = [line for line in screen if line.strip()]
+
+
+def glyph_page_changes(resident: bytes, charset: bytes) -> list[int]:
+    """Offsets that changed, leaving out the dial faces the needles are drawn in."""
+    dials = range(DIAL_CODE * 8, DIAL_CODE * 8 + 3 * DIAL_BYTES)
+    return [
+        offset
+        for offset, (seen, built) in enumerate(zip(resident, charset))
+        if seen != built and offset not in dials
+    ]
+
+
+def dial_positions(vel: int, fuel: int, hor: int) -> dict[str, int]:
+    """Needle position, 0-24 clockwise, that src/dials.s should show."""
+    size = abs(hor) if abs(hor) < 5 else min(12, (abs(hor) + 8) // 3)
+    return {
+        "vel": 0 if vel < 0 else vel if vel < 7 else min(24, (vel + 6) // 2),
+        "fuel": min(24, fuel // 40),
+        "hor": 12 - size if hor < 0 else 12 + size,
+    }
+
+
+def check_dials(
+    session: Session, report: Report, charset_addr: int, charset: bytes
+) -> None:
+    """Every needle must be one whole needle, at the number printed beneath it.
+
+    A needle moves at most three positions per flight loop, so let twelve loops pass
+    for the fuel needle to climb from its stop. Line 430 stores the lander's Y once a
+    loop, between two updates of the dials.
+    """
+    monitor = session.monitor
+    assert monitor is not None
+    for _ in range(12):
+        monitor.stop_on_store(0xD001)
+    resident = monitor.memory_paused(
+        charset_addr, charset_addr + len(charset) - 1, session.ram
+    )
+    screen = decode_screen(session.screen_codes())
+    _, dials = load_prg(session.args.dials_prg)
+    shapes = [dials[-13 * 12 :][start : start + 12] for start in range(0, 13 * 12, 12)]
+    drawn = {}
+    for dial, name in enumerate(READING_COLUMNS):
+        base = DIAL_CODE * 8 + dial * DIAL_BYTES
+        lit = {
+            (offset // 24 * 8 + bit, offset % 24)
+            for offset in range(DIAL_BYTES)
+            for bit in range(8)
+            if (resident[base + offset] ^ charset[base + offset]) >> (7 - bit) & 1
+        }
+        drawn[name] = next(
+            (
+                position
+                for position in range(25)
+                if lit
+                == {
+                    (
+                        15 - (pixel >> 4) if position < 13 else 16 + (pixel >> 4),
+                        (pixel & 15) + 5,
+                    )
+                    for pixel in shapes[min(position, 24 - position)]
+                    if pixel != 0xFF
+                }
+            ),
+            None,
+        )
+    readings = {
+        name: screen[READING_ROW][left:right].strip()
+        for name, (left, right) in READING_COLUMNS.items()
+    }
+    numbers = all(re.fullmatch(r"-?\d+", text) for text in readings.values())
+    wanted = dial_positions(*map(int, readings.values())) if numbers else None
+    report.check(
+        "flight.dials_agree_with_their_numbers",
+        numbers and drawn == wanted,
+        {"needles": drawn, "numbers": readings},
+        {"needles": wanted},
+    )
 
 
 def check_sprite_data(session: Session, report: Report) -> None:
@@ -1642,6 +2158,226 @@ def check_pause(session: Session, report: Report) -> None:
             break
         time.sleep(0.01)
     report.equal(f"pause.tile_restored_at_${session.screen_base:04X}", tile, UNPAUSED_TILE)
+
+
+def player_stick(
+    ahead: int, below: int, fall: float, drift: int, pointer: int, dropping: bool
+) -> int:
+    """Joystick bits that hold altitude over to the pad, then drop and brake late."""
+    if not dropping:
+        fall_limit = 4 if below > 110 else 0
+    else:
+        braking = (fall - 3) * (fall + 8) / 24 + 6
+        fall_limit = 3 if below <= braking else 60
+    wanted = 0 if abs(ahead) < 3 else min(8, int((8 * abs(ahead)) ** 0.5))
+    if ahead < 0:
+        wanted = -wanted
+    coast = 0 if fall > fall_limit else 16
+    if wanted > drift:
+        return 15 + coast if pointer == 188 else 7 + coast
+    if wanted < drift:
+        return 15 + coast if pointer == 194 else 11 + coast
+    if pointer in (188, 189):
+        return 11 + coast
+    return 15 + coast if pointer == 187 else 7 + coast
+
+
+def check_game_over(args: argparse.Namespace, report: Report) -> None:
+    """Lose every lander twice: once to hear the dirge out, once to cut it short."""
+    session = Session(
+        args, shot_prefix=f"{args.shot_prefix}-over", control_port_io=True, warp=True
+    )
+    monitor = session.monitor
+    assert monitor is not None
+
+    def jiffies() -> int:
+        return int.from_bytes(monitor.memory_paused(0xA0, 0xA2), "big")
+
+    def start_game() -> list[str]:
+        monitor.inject_paused(F7)
+        monitor.resume()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            screen = session.screen()
+            if all(needle in "\n".join(screen).lower() for needle in FLIGHT_NEEDLES):
+                if status_values(screen)[0] is not None:
+                    return screen
+            monitor.resume()
+            time.sleep(0.01)
+        raise TimeoutError("no flight after F7")
+
+    def lose() -> None:
+        deadline = time.monotonic() + 100
+        while not monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]:
+            if time.monotonic() > deadline:
+                raise TimeoutError("the dirge never started")
+            monitor.resume()
+            time.sleep(0.002)
+
+    try:
+        monitor.set_joyport(1, 0x1F)
+        session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+        # A player who only crashes scores nothing, so give them a record to keep.
+        record = 74321
+        monitor.set_memory(SAVED_HIGH_SCORE, record.to_bytes(3, "little"))
+        # Line 50 reads it when the title hands over.
+        first = status_values(start_game())[0]
+        lose()
+        began = jiffies()
+        raw = monitor.memory_paused(0x0314, 0x0315)
+        vector = raw[0] | raw[1] << 8
+        over = session.screen()
+        session.snapshot("dirge")
+        while monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]:
+            monitor.resume()
+            time.sleep(0.002)
+        lasted = (jiffies() - began) / 60
+        report.check(
+            "game_over.dirge_plays_for_15_to_20_seconds",
+            15 <= lasted <= 20 and DIRGE_START <= vector < DIALS_START
+            and "game over" in "\n".join(over).lower(),
+            {"seconds": round(lasted, 1), "irq_vector": f"${vector:04X}"},
+            "a player's game over hooks src/dirge.s for 15 to 20 seconds",
+        )
+        # No key has been pressed since the game began.
+        title = session.wait_for_screen(TITLE_NEEDLES, 30.0)
+        installed, chained = music_irq_installed(session)
+        report.check(
+            "game_over.returns_to_title_by_itself",
+            installed,
+            {"title": [line for line in title if line.strip()], "irq_vector": chained},
+            "the title and its music, with no key pressed",
+        )
+        monitor.resume()
+        second = status_values(start_game())[0]
+        report.equal("game_over.high_score_survives_the_title", [first, second], [record] * 2)
+        lose()
+        monitor.resume()
+        time.sleep(0.02)
+        again = start_game()
+        raw = monitor.memory_paused(0x0314, 0x0315)
+        vector = raw[0] | raw[1] << 8
+        report.check(
+            "game_over.f7_cuts_the_dirge_short",
+            not monitor.memory_paused(DIRGE_PLAYING, DIRGE_PLAYING)[0]
+            and SOUND_START <= vector < TERRAIN_START,
+            {"irq_vector": f"${vector:04X}", "screen": [line for line in again if line.strip()]},
+            "a new game with the flight sound hooked again",
+        )
+    finally:
+        monitor.set_joyport(1, 0x1F)
+        session.close()
+    report.screenshots.extend(session.screenshots)
+
+
+def check_player_landing(args: argparse.Namespace, report: Report) -> None:
+    """Land through the joystick, as a player would, and inspect the next level.
+
+    Attract mode prints a banner that a player's game does not, so only this path
+    shows what a level change leaves behind for a player.
+    """
+    session = Session(
+        args,
+        shot_prefix=f"{args.shot_prefix}-player",
+        control_port_io=True,
+        warp=True,
+    )
+    monitor = session.monitor
+    assert monitor is not None
+    outcomes: list[str] = []
+    screen: list[str] = []
+    codes = b""
+    try:
+        session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+        monitor.set_joyport(1, 0x1F)
+        monitor.inject_paused(F7)
+        monitor.stop_on_store(0xD000)
+        session.wait_for_screen(FLIGHT_NEEDLES, 30.0)
+        while len(outcomes) < 3 and "landed" not in outcomes:
+            dropping = False
+            flying = False
+            # Every flight frame stores the lander's Y once, at line 430. The
+            # readouts at that moment still belong to the previous frame.
+            for _ in range(600):
+                monitor.stop_on_store(0xD001)
+                vic = monitor.memory_paused(0xD000, 0xD01F)
+                y = vic[1]
+                if flying and y in (12, 28):
+                    outcomes.append("landed" if y == 28 else "crashed")
+                    break
+                codes = session.screen_codes()
+                screen = decode_screen(codes)
+                speeds = [
+                    re.match(r"\s*(-?\d+)", screen[READING_ROW][left:right])
+                    for left, right in (READING_COLUMNS["vel"], READING_COLUMNS["hor"])
+                ]
+                if y <= 28 or not all(speeds):
+                    continue
+                flying = True
+                fall, drift = (int(match.group(1)) for match in speeds if match)
+                pointer = monitor.memory_paused(
+                    session.pointer_base, session.pointer_base
+                )[0]
+                thrusting = vic[0x15] == THRUST_ENABLE
+                if thrusting:
+                    drift += {188: 1, 189: 2, 194: -1, 193: -2}.get(pointer, 0)
+                x = vic[0] + (256 if vic[0x10] & 1 else 0)
+                pads = [
+                    (24 + 8 * match.start() + 4, 50 + 8 * row - 14)
+                    for row in range(12, 24)
+                    for match in re.finditer(
+                        bytes((PAD_SURFACE_TILE,)) * 4,
+                        codes[row * 40 : row * 40 + 40],
+                    )
+                ]
+                pad_x, pad_y = min(pads, key=lambda pad: abs(pad[0] - x))
+                dropping = dropping or (abs(pad_x - x) < 3 and abs(drift) < 2)
+                monitor.set_joyport(
+                    1,
+                    player_stick(
+                        pad_x - x, pad_y - y, fall + 0.5, drift, pointer, dropping
+                    ),
+                )
+            else:
+                outcomes.append("timed out")
+            monitor.set_joyport(1, 0x1F)
+        codes = session.screen_codes()
+        screen = decode_screen(codes)
+        session.snapshot("level")
+        report.check(
+            "player.lands_with_the_joystick",
+            "landed" in outcomes,
+            {"outcomes": outcomes, "status": screen[24].strip()},
+            "a landing within three attempts",
+        )
+        report.check(
+            "player.landing_reaches_level_two",
+            bool(re.search(r"\blv\s*2\b", screen[24])),
+            screen[24].strip(),
+            "lv 2 in the status bar",
+        )
+        leftovers = {
+            row: codes[row * 40 : row * 40 + 40].hex()
+            for row in range(8, 12)
+            if codes[row * 40 : row * 40 + 40].strip(b"\x20")
+        }
+        report.check(
+            "player.level_message_leaves_the_sky_empty",
+            not leftovers,
+            {"rows_not_blank": leftovers},
+            "rows 8-11 blank once the level message is erased; anything left "
+            "there would trigger the landing collision test in mid-air",
+        )
+        if "landed" in outcomes:
+            # Line 837 has just parked the lander; the next Y is the first frame.
+            monitor.stop_on_store(0xD001)
+        report.equal(
+            "player.level_up_jingle_over_before_flight",
+            list(monitor.memory_paused(SOUND_PLAYING, SOUND_EVENT)),
+            [0, LEVEL_UP_NOTES],
+        )
+    finally:
+        session.close()
 
 
 def check_controls(args: argparse.Namespace, report: Report) -> None:
@@ -1940,6 +2676,11 @@ def check_collision_and_explosion(session: Session, report: Report) -> None:
         "never both",
     )
     report.equal("crash.lems_decremented", lems, 3)
+    report.equal(
+        "crash.jingle_played_and_finished",
+        list(monitor.memory_paused(SOUND_PLAYING, SOUND_EVENT)),
+        [0, CRASH_NOTES],
+    )
 
 
 def collision_reference(args: argparse.Namespace, report: Report) -> None:
@@ -2012,9 +2753,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--rng-prg",
         type=Path,
-        help="CPU-side RNG PRG expected at $4400-$4BFF",
+        help="CPU-side RNG PRG expected at $7800-$7FFF",
     )
+    parser.add_argument("--dials-prg", type=Path)
+    parser.add_argument("--dirge-prg", type=Path)
+    parser.add_argument("--title-prg", type=Path)
+    parser.add_argument("--title-art-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
+    parser.add_argument(
+        "--sound-prg",
+        type=Path,
+        required=True,
+        help="in-flight sound module PRG expected at $6D00, the code growth ceiling",
+    )
+    parser.add_argument(
+        "--terrain-prg",
+        type=Path,
+        required=True,
+        help="terrain module PRG expected at $7100",
+    )
     parser.add_argument(
         "--title-charset",
         type=Path,
@@ -2035,7 +2792,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--screen-base", type=address, default=0x8400)
     parser.add_argument("--pointer-base", type=address, default=0x87F8)
     parser.add_argument("--vic-bank", type=int, choices=(0, 1, 2, 3), default=2)
-    parser.add_argument("--expect-d018", type=address, default=0x14)
+    parser.add_argument("--expect-d018", type=address, default=FLIGHT_D018)
     parser.add_argument(
         "--patch-d018",
         type=address,
@@ -2106,6 +2863,19 @@ def run(args: argparse.Namespace) -> int:
     report.screenshots.extend(session.screenshots)
     if session.exit_shot.is_file():
         report.screenshots.append(str(session.exit_shot))
+
+    print("phase: player", file=sys.stderr, flush=True)
+    try:
+        check_player_landing(args, report)
+        check_game_over(args, report)
+    except (ConnectionError, OSError, RuntimeError, TimeoutError) as error:
+        report.check(
+            "player.phase_completed",
+            False,
+            f"{type(error).__name__}: {error}",
+            "phase runs to completion",
+        )
+        traceback.print_exc()
 
     print("phase: controls", file=sys.stderr, flush=True)
     try:

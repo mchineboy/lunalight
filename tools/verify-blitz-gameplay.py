@@ -14,13 +14,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from vice_monitor import ViceMonitor
+from vice_monitor import ViceMonitor, finish_position_update
 
 # The bank-2 title paints its logo from the RAM character set at $8800, so the
 # word "lunalight" is no longer PETSCII on screen. Match the prompt only, the
 # way tools/verify-bank2.py does, so this driver works on both layouts.
 TITLE_NEEDLES = ("press f7 to start",)
-FLIGHT_NEEDLES = ("vel", "fuel", "horz")
+FLIGHT_NEEDLES = ("vel", "fuel", "hor")
 # Fixture-lineage VIC bank 0 layout; the canonical bank-2 package overrides these.
 DEFAULT_SCREEN_BASE = 0x0400
 DEFAULT_POINTER_BASE = 0x07F8
@@ -96,11 +96,13 @@ def advance_to_jiffy(monitor: ViceMonitor, target: int) -> None:
 
 
 def hud_value(screen: list[str], label: str) -> int | None:
+    """The reading beside a label: underneath in the bank-0 build, above it on the
+    canonical dashboard."""
     for row, line in enumerate(screen):
         column = line.find(label)
         if column < 0:
             continue
-        for candidate in screen[row + 1 : row + 3]:
+        for candidate in (*screen[row + 1 : row + 3], *screen[max(0, row - 1) : row]):
             match = re.search(r"-?\d+", candidate[max(0, column - 1) : column + 8])
             if match:
                 return int(match.group())
@@ -143,7 +145,7 @@ def capture(
         "hud": {
             "vel": hud_value(screen, "vel"),
             "fuel": hud_value(screen, "fuel"),
-            "horz": hud_value(screen, "horz"),
+            "horz": hud_value(screen, "hor"),
         },
         "screen_rows": {
             str(index): line for index, line in enumerate(screen) if line.strip()
@@ -201,6 +203,7 @@ def capture_trace(args: argparse.Namespace) -> dict[str, Any]:
                 monitor.inject_paused(CURSOR_RIGHT)
                 rotation_injected = True
             advance_to_jiffy(monitor, target)
+            finish_position_update(monitor)
             samples.append(
                 capture(monitor, target, args.screen_base, args.pointer_base)
             )

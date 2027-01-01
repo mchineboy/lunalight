@@ -6,21 +6,23 @@
 ; read -- raster, jiffies, SID oscillator 3 -- is a function of elapsed cycles
 ; and repeats exactly on a cold boot.
 ;
-; Entry points and data, all at fixed addresses so BASIC can reach them:
+; Entry points and data, all at fixed addresses so BASIC can reach them. These are
+; the canonical addresses; the bank-0 interpreted package links the same object at
+; $4400 instead (tools/rng.cfg):
 ;
-;   $4400 / 17408  collect  start TOD and timer, absorb 32 TOD transitions
+;   $7800 / 30720  collect  start TOD and timer, absorb 32 TOD transitions
 ;                           (~3.2s at 10 ticks/sec), then refill
-;   $4403 / 17411  refill   regenerate the table from the current state
-;   $4406 / 17414  stir     absorb one cheap sample; call on human input
-;   $440C / 17420  wait     block for ($02A7) jiffies on the KERNAL clock
-;   $4800 / 18432  table    1024 random bytes for BASIC to PEEK
+;   $7803 / 30723  refill   regenerate the table from the current state
+;   $7806 / 30726  stir     absorb one cheap sample; call on human input
+;   $780C / 30732  wait     block for ($02A7) jiffies on the KERNAL clock
+;   $7C00 / 31744  table    1024 random bytes for BASIC to PEEK
 ;
 ; Commandeers CIA2 timer B and SID voice 3. Intended for terrain seeding.
 ;
 ; The wait entry gives a fixed wall-clock delay independent of the BASIC
 ; compiler: empty FOR loops measure CPU work, so Blitz and MOSpeed time them
 ; differently (and MOSpeed's optimiser deletes them outright). Reading the
-; jiffy clock instead makes every pause identical. BASIC: POKE 679,n : SYS 17420.
+; jiffy clock instead makes every pause identical. BASIC: POKE 679,n : SYS 30732.
 
 JIFFY = $A2                    ; KERNAL jiffy clock, low byte (updated each IRQ)
 WAITJ = $02A7                  ; free RAM; BASIC pokes jiffies-to-wait here
@@ -28,7 +30,7 @@ WAITJ = $02A7                  ; free RAM; BASIC pokes jiffies-to-wait here
 .setcpu "6502"
 
 .segment "LOADADDR"
-    .word $4400
+    .word entry
 
 CIA1_TOD10   = $DC08
 CIA1_TODSEC  = $DC09
@@ -54,6 +56,7 @@ NUM_SAMPLES  = 32
 
 .segment "CODE"
 
+entry:
     jmp collect
     jmp refill
     jmp stir

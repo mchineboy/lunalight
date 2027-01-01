@@ -32,6 +32,16 @@ altered.
 | Canonical build with the tempo-derived attract deadline | 11,862-byte PRG | `$0801-$3654` | `$41FF` | 2,987 bytes |
 | Canonical build with opaque attitude-matched LEM fills and current title/attract fixes | 11,977-byte PRG | `$0801-$36C7` | `$41FF` | 2,872 bytes |
 | Canonical build with animated RAM-charset title tableau, attached exhaust and the title/attract regression fixes | 12,836-byte PRG | `$0801-$3A22` | `$41FF` | 2,013 bytes |
+| Canonical build with lunar-surface glyphs, starfield and shaded terrain | 13,142-byte PRG | `$0801-$3B54` | `$41FF` | 1,707 bytes |
+| Same code with music and RNG moved to `$7600-$7FFF` | 13,142-byte PRG | `$0801-$3B54` | `$75FF` | 15,019 bytes |
+| Level progression and J-hook demo | 13,474-byte PRG | `$0801-$3CA0` | `$75FF` | 14,687 bytes |
+| Faster level changes | 13,703-byte PRG | `$0801-$3D85` | `$75FF` | 14,458 bytes |
+| Terrain in machine code | 12,168-byte PRG | `$0801-$3786` | `$70FF` | 14,713 bytes |
+| Jingles and flight ambience | 12,207-byte PRG | `$0801-$37AD` | `$6CFF` | 13,650 bytes |
+| New title theme, jingles an octave lower | 12,207-byte PRG | `$0801-$37AD` | `$68FF` | 12,626 bytes |
+| Dashboard dials | 11,832-byte PRG | `$0801-$3636` | `$64FF` | 11,977 bytes |
+| Painted title screen | 11,006-byte PRG | `$0801-$32FC` | `$64FF` | 12,803 bytes |
+| Game-over music and return to the title | 11,126-byte PRG | `$0801-$3374` | `$61FF` | 11,915 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -53,9 +63,9 @@ Derived from those measurements:
   `tools/bank2-capacity.py` as `old_layout.headroom_bytes: -1580`.
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
-  remained free above the 11,433-byte code image; the current title tableau build
-  retains **2,013 bytes** before music.
-- The current code would overrun the old bank-0 sprite start by **2,983 bytes**;
+  remained free above the 11,433-byte code image; the current build
+  retains **11,915 bytes** before the dirge module.
+- The current code would overrun the old bank-0 sprite start by **1,273 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -122,12 +132,12 @@ Previously omitted: only 212 bytes remained when this layer was reached, and the
 preserved integrated candidate was 12,316 bytes ending `$381A`, 2,463 bytes past
 the sprite boundary.
 
-Now retained. `src/rng.s` loads at `$4400-$4BFF`
+Now retained. `src/rng.s` loads at `$7800-$7FFF` (`$4400-$4BFF` until the relocation below)
 (`static.rng_cpu_side_load_range`) between the music player and the relocated
 sprites (`static.rng_clear_of_code_and_sprites`,
 `static.assets_in_ascending_order`), and the canonical artifact covers it
-(`static.full_artifact_covers_rng`). `SYS 17408` collects TOD-phase entropy
-before the title; `SYS 17411` refills the table for each game.
+(`static.full_artifact_covers_rng`). `SYS 30720` collects TOD-phase entropy
+before the title; `SYS 30723` refills the table for each game.
 
 The verified flight drew procedural terrain across the lower rows
 (`flight.procedural_terrain_rows_present`) and five generated pads
@@ -242,14 +252,12 @@ a final input all returned to the title
 `attract.final_input_exit_returns_to_title`).
 Attract game over no longer resets lives and flies forever: line 792 clears
 `nf`, prints the shared “game over” message, and `goto20`
-(`attract.game_over_returns_to_title`). The current title deliberately claims the
-sprites for its animated tableau: lines 1020-1028 select the `$8800` RAM character
-set, establish the title pointers and enable every tableau sprite (with sprite 6
-pulsing for the exhaust). `MEMSIZ` stays at `$A000` on the title as well as in
-flight (see "Title `MEMSIZ` and the sprite pointers" below). Line 40 disables the
-tableau and restores the flight character source. The
+(`attract.game_over_returns_to_title`). The title uses all
+eight sprites with shapes of its own (see "Painted title screen" below). `MEMSIZ` stays at `$A000` on the title as well as in
+flight (see "Title `MEMSIZ` and the sprite pointers" below). `SYS 32774`
+returns the sprites and the screen. The
 verifier checks title re-entry with
-`title.tableau_reestablished_after_flight` rather than expecting `$D015` to be
+`title.sprites_reestablished_after_flight` rather than expecting `$D015` to be
 clear.
 
 Those scores are the as-layered figures. The autopilot was reworked afterwards;
@@ -562,15 +570,314 @@ bit because it is one of the landing lines held byte-identical to the bank-0
 fallback, hence the restore in 1212. It was `peek(v+21)or160` for the field and
 module; the LEM fill made it `or162`.
 
+## Lunar surface, starfield and shaded terrain
+
+Flight used to paint solid reverse spaces in two greys at random, with quarter-block
+corners, under an empty sky. It now draws from the `$8800` character set the title
+already carried, so there is no new asset and no longer load. Measured cost: 306
+bytes of compiled BASIC.
+
+- **Shading.** A C64 character cell holds one colour, so depth is carried by dither
+  density. `tools/make-title-charset.py` derives every rock glyph from one brightness
+  curve and divides by the luminance of the grey in use, which hides the steps
+  between colours 15, 12 and 11.
+- **Table-driven painter.** Glyph and colour come from a 64-byte table stored in
+  eight unused character codes (`$8F40`). BASIC only computes depth and crest shape.
+- **Collision.** Crests, slopes and trusses all have a solid edge, and pad code 100
+  keeps its ROM shape. Slopes occupy less of the cell than the full blocks they
+  replace, and a mid-height pad no longer has an 8-pixel wall at each end, so a
+  slightly off-centre approach is a little more forgiving. The landing gates and
+  scoring are unchanged.
+- **Stars** occupy rows 0-7 only. Line 630 honours the collision latch below sprite
+  Y 120, whose top edge falls in row 8.
+
+`make verify-bank2` gained `flight.surface_is_unbroken_lunar_glyphs`,
+`flight.stars_clear_of_collision_rows_and_hud`, `flight.glyph_page_intact` and
+`strings.heap_clear_of_character_page`. The heap-reclamation check used to seed
+`FRETOP` at `$8900`, inside the page flight now draws from; it seeds at `$9100`.
+Result: motion oracle 6 of 6 samples, 116 checks on the canonical artifact and 119
+on the capacity artifact.
+
+## Music and RNG moved to `$7600-$7FFF`
+
+The lunar-surface build left 171 bytes for new BASIC after the runtime reserve,
+while `$4C00-$83FF` was empty padding. The two modules now sit directly below
+`$8000`, which raises the code ceiling from `$41FF` to `$75FF`. The compiled code is
+the same size, and the load image is still 47,221 bytes.
+
+- `tools/music.cfg` and `tools/rng.cfg` take their base from the Makefile, so one
+  object links at both addresses. Bank-0 packages keep `$4200`/`$4400` because the
+  archived BASIC calls `SYS 16896`; `build/lunalight-bank0-blitz-full.prg` is
+  byte-identical to the one built before the move.
+- Stopping at `$8000` rather than `$8400` gives up 1 KB of code space. In return
+  `$8000-$83FF`, which the VIC can see in bank 2, is free for 16 sprite shapes.
+- MOSpeed's program ends at `$67B8`, below the player, so its assets are appended
+  and the hole-patching step (`tools/patch-assets.py`) is no longer used.
+- `static.basic_calls_match_module_addresses` ties the decimal `SYS` and `PEEK`
+  operands in BASIC to the module addresses. A stale table base would otherwise go
+  unnoticed: terrain would still draw, from constant bytes.
+
+Result: motion oracle 6 of 6 on both artifacts, 117 checks on the canonical build
+and 120 on the capacity build. The MOSpeed build boots and flies its demo.
+
+Sections above that describe earlier builds quote the addresses of their time.
+
+## Level progression and the J-hook demo
+
+A landing now raises `lv` and redraws the ground; a crash keeps both. Faults found
+while adding it:
+
+- **Ghost lander.** Lines 235 and 720 enable the lander sprites before line 430 has
+  moved them, so the previous round's position flashed on the new ground. After a
+  crash the outline was parked but its black fill was not, which left a
+  lander-shaped hole in the terrain during the messages. Lines 837 and 1410 park
+  outline, fill and exhaust.
+- **A green bar after each level change, for players only.** The status bar leaves
+  reverse printing on, so the level message was erased with 40 solid blocks in row 8.
+  They also set off the landing collision test, which can crash the lander in
+  mid-air. Attract mode prints its banner next, and that switches reverse off, so
+  every demo-based check missed it; it was found by playing on real hardware. Line
+  982 now starts with `{rvof}`. `check_player_landing` lands through the joystick and
+  requires rows 8-11 to be blank afterwards; it fails on the build before the fix.
+- **The verifier ran the demo at real speed.** `check_attract` had no `-warp` and
+  only just fitted its 300 s limit. It now warps, and recognises a new round by the
+  completed descent rather than by comparing two adjacent samples.
+- **The Blitz driver could stop early.** It took 15 s without a screen change as
+  completion, but on a busy host the gap between the compiler's passes is longer.
+  It now waits for the `ERRORS:` report. The bank-0 package compiled through the
+  changed driver is byte-identical.
+
+The J-hook descends from the August 2026 "swoop across high" autopilot (`d919b4e`),
+which was replaced the same day by the ballistic dive. That version hooked only when
+the entry happened to be fast enough, and then dropped slowly. The new one plans the
+hook on every approach and keeps the single late burn. Flown through a Python model
+of lines 160-460, with the autopilot lines read from the source:
+
+| Autopilot | Landed | Fuel per flight | Frames per flight |
+| --- | --- | --- | --- |
+| August swoop (300 approaches) | 100% | 236 | 352 |
+| Ballistic dive (300) | 99% | 123 | 125 |
+| J-hook (400) | 100% | 187 | 234 |
+
+The model has pads but no terrain. The higher fuel use is why the demo now diverts
+to the refuel pad below 600 rather than 400.
+
+Result: motion oracle 6 of 6 on both artifacts, 126 checks on the canonical build
+and 129 on the capacity build. The canonical package was also run on a Commodore 64
+Ultimate (firmware 1.2.1): title, attract mode, a J-hook landing and the change to
+level 2 were confirmed by reading the machine's memory.
+
+## Faster level changes
+
+A level change took about 12 emulated seconds: 8.7 to generate and draw the ground,
+then 3.1 for the level message. It now takes about 6, still in BASIC:
+
+- The message goes up first and stays while the ground draws.
+- Painting fell from 5.9 to 2.5 seconds. Slope and crater tests run once per column
+  instead of once per cell, deep rock gets its colour from 12 printed rows, and
+  glyph codes are computed rather than looked up.
+
+| Step | Seconds |
+| --- | --- |
+| Clear, RNG refill and message | 0.65 |
+| Stars | 0.5 |
+| Heights, noise, pads, trim | 1.6 |
+| Colour rows | 0.2 |
+| Painting | 2.5 |
+| Pad tops and message erase | 0.3 |
+
+Measured at 5.7 seconds on a Commodore 64 Ultimate, from cleared screen to flight.
+All 126 canonical and 129 capacity checks pass, with the motion oracle 6 of 6 on both.
+
+Rewriting the noise and trim passes was also tried. It gave the same ground but no
+measurable gain, so it was dropped. Keys are not read during a level change.
+
+## Terrain in machine code
+
+The owner reopened machine code for the terrain once BASIC was at its limit.
+`src/terrain.s` (1,144 bytes at `$7100-$7577`) now does everything between the RNG
+refill and the pad scoring data: stars, heights, pads, trimming and painting.
+
+| | BASIC | Module |
+| --- | --- | --- |
+| Generate and draw the ground | about 5 s | 0.07 s (73,523 cycles at most) |
+| Cleared screen to flight | 5.7 s | 1.6 s |
+
+Most of the 1.6 seconds is the RNG refill (about 0.6) and a 45-jiffy hold, there so
+that the level message can be read.
+
+The ground is the same as before. `tools/terrain_model.py` was written from the BASIC
+generator and matched its screen on 20 levels, cell for cell. `make verify-terrain`
+then runs the module in a small 6502 interpreter on 1,368 grounds and requires every
+cell, colour, height and pad to match the model, with no write outside the display and
+the module's own data. `flight.ground_matches_reference_model` repeats the comparison
+on the running game.
+
+On a Commodore 64 Ultimate, levels 1 and 2 of the demo matched the model cell for cell
+and took 1.5 and 1.6 seconds. 127 canonical and 130 capacity checks pass, with the motion
+oracle 6 of 6 on both. The MOSpeed build flies its demo.
+
+One thing did change: empty cells in rows 12-23 no longer have their colour set to
+dark grey. Nothing is printed there, so it does not show.
+
+## Jingles and flight ambience
+
+`src/sound.s` (`$6D00-$7012`) plays two five-note jingles and a very quiet space
+ambience from the KERNAL interrupt. This reverses the older rule that flight leaves the
+SID alone; the owner asked for it.
+
+- **Level up**, 1.2 seconds: C, C, A flat, B flat, C, starting with "LEVEL n". It ends
+  before flight begins, so the level change takes no longer than before.
+- **Crash**, 1.4 seconds: a chromatic slide down, starting with the post-mortem line.
+  That line types silently, because the typing click would cut into voice 1.
+- **Ambience**: a filtered drone and sparse pings with one echo, on voices 2 and 3.
+  Voice 1 stays with the engine, explosion and click.
+
+A SID note always attacks to full level, so a low sustain alone is not quiet. The drone
+is started with no waveform until it has decayed to sustain 1 of 15. A ping is gated off
+2 frames into a half-second attack.
+
+Loudness from VICE recordings (RMS over 0.25 seconds, 6581 / 8580):
+
+| Sound | Level in dB |
+| --- | --- |
+| Title music | -19 / -20 |
+| Jingles | -18 to -25 / -21 to -28 |
+| Engine | -29 / -30 |
+| Ambience, drone alone | -48 / -48 |
+| Ambience, during a ping | -44 / -45 |
+
+BASIC used to wipe the whole SID on every typed character (line 990) and rewrite the
+volume register without the filter bit (lines 240 and 1400). Both would have chopped up
+the ambience. The click now touches voice 1 only, with waits that keep the old pace of
+4 jiffies a character.
+
+131 canonical and 134 capacity checks pass, with the motion oracle 6 of 6 on both, so
+the extra interrupt work does not change the flight. On a Commodore 64 Ultimate the demo
+played the level-up jingle on 3 landings and the crash jingle on a crash.
+
+## New title theme
+
+The owner found the old tune thin and staccato, and asked for something dramatic:
+borderline ominous, with a hopeful upbeat. They also asked for the music an octave lower.
+`src/music.s` was rewritten, and both jingles moved down one octave.
+
+| Bars | Key | What happens |
+| --- | --- | --- |
+| 1-6 | C minor | Low melody from C3, tolling bass, one held harmony tone, filter nearly closed |
+| 7-8 | G | Bass drives in eighth notes, full chords enter, filter opens |
+| 9-15 | E flat major | Melody rises to D5 and leaves the filter |
+| 16 | C major | Reached by A flat, B flat, C, as in the level-up jingle |
+
+What cured the thinness, by cause:
+
+- **Gaps.** Notes used to decay and rest. Now slurred notes only change pitch, and the
+  harmony's gate never closes.
+- **Missing harmony.** Voice 3 plays a whole chord, one tone per frame, in the second half.
+- **Static tone.** Pulse widths sweep slowly, and long notes get vibrato.
+- **High register.** The old bridge climbed to G6. The new top note is E5.
+
+Recorded in VICE on both SID models, all 50 melody notes are in tune, and the sound
+drops 12 dB below its average in at most 0.2 percent of frames. The dark bars sit 3 to 4
+dB below the bright ones on a 6581, and 2 to 3 dB on an 8580. The interrupt takes at most 491 cycles. Three
+passes in a 6502 interpreter repeat exactly once the opening swell is over.
+
+The player grew to 1,021 bytes, so it moved from `$7600` to `$6900-$6CFC`, which leaves
+`$7600-$77FF` free. One pass is 32 seconds instead of 17.6, and the demo starts after
+one pass, so it now takes longer to appear. The bank-0 fallback keeps the old tune in
+`archived/music-bank0.s`, and its package is byte-identical to before.
+
+## Dashboard dials
+
+The owner asked for dials with the numbers underneath, and for the stars to run on into
+the dashboard. `src/dials.s` (`$6500-$6862`) draws three, in rows 1-5 of columns 28-39.
+
+- Each dial has twelve characters of its own (codes 64-99), and the needle is inverted
+  into their pixels. A needle has 25 positions and moves at most three in one loop.
+- `VEL` is one position for each unit up to 6, where landings are decided, and coarser
+  above. `HOR` is zero at the top and coarser past 4. `FUEL` is linear.
+- The number colours keep the old limits. `HORZ` became `HOR`, because three names
+  have to fit in twelve columns with gaps.
+- Stars may now fall in any column. The dashboard covers those behind it.
+- The command module turns back at X 216 instead of 240, clear of the first dial.
+
+**Pace.** BASIC printed the old readings with six long `PRINT` lines, and that took over a
+third of the flight loop. Without it the loop ran in 68,000 cycles instead of 110,000, which
+would have sped up gravity by 60 percent. The update therefore waits on CIA 2 timer A
+until it has used the same time. Cycles per loop, measured in VICE:
+
+| | Printed | Dials |
+| --- | --- | --- |
+| Falling, no thrust | 129,933 | 129,772 |
+| Thrusting | 122,007 | 123,174 |
+
+`flight.dials_agree_with_their_numbers` reads the needles back from the pixels and
+requires each to be whole and to point at the number beneath it. 132 canonical and 135
+capacity checks pass, with the motion oracle 6 of 6 on both, and the MOSpeed build flies
+its demo.
+
+## Painted title screen
+
+The owner asked for a title screen of top commercial quality. `src/title.s` replaced the
+BASIC tableau, and `tools/make-title-picture.py` paints its picture from arithmetic.
+
+- **Picture.** 160x152 multicolour pixels in rows 0-18: a chrome logo, the Earth lit from
+  the left, and a cratered horizon shaded from a height field. 6,400 bytes of bitmap,
+  704 of sprites and 1,520 of colours pack to 3,286.
+- **Motion.** The picture fades in over four steps. A 48x42 lander flies down past the logo
+  and hovers, light crosses the letters, a corner glints, stars twinkle, the command module
+  passes behind the lander, and a scroller gives the controls and credits. Everything runs in the
+  interrupt, once a frame; the old tableau moved every fourth jiffy.
+- **Memory.** Code fills `$8000-$83FF`, which had been free. The picture data and the rest of
+  the code load at `$C080-$CFDA`, behind the sprites. The picture unpacks to `$E000`, under
+  the KERNAL ROM. Two memory scans during the demo, one for each compiler, found none of it in use.
+  BASIC lost 826 bytes, so the game itself has more room than before.
+
+**The split.** Rows 19-24 stay the normal text screen in VIC bank 2, so BASIC prints there and the
+tests read it as before. The music interrupt can take 491 cycles, so the title acknowledges the
+timer itself and lets the raster interrupt cut in. The change happens in row 19, through an
+invalid mode that displays black. That alone was not enough: 11 of 2,216 frames showed a few light
+blue pixels, which the VIC had fetched in the middle of the change. Row 19 now has black
+in both colour memories, and 1,304 PAL and 1,447 NTSC frames were clean.
+
+**Before the title.** The program used to show a blue screen full of `@` for the 4 seconds the
+entropy collector needs. Line 20 now blanks the display first.
+
+**Leaving it.** The flight loop switches the lander on one step before it places it, so for two
+jiffies a lander showed where the title's had hovered. `SYS 32774` now parks those sprites above
+the screen (`flight.no_lander_left_by_the_title`).
+
+## Game-over music
+
+The owner asked for 15 to 20 seconds of music in the spirit of a funeral dirge, and then the title.
+`src/dirge.s` plays 74 sixteenths at 60 beats a minute, 18.5 seconds, in C minor: the rising fifth
+and the half-step sigh that open the title theme, in the long, long-short rhythm of a funeral march.
+A falling bass marks every beat, one held tone runs above the melody, and the last
+two seconds fade out.
+
+- Recorded in VICE on both SID models: all 47 notes in tune, no gaps, 1,112 jiffies measured
+  from BASIC.
+- It is a player of its own. BASIC stops `src/sound.s`, starts the dirge, and waits for its flag or
+  `F7` (lines 960-967). `F7` starts a new game at once, as before.
+- Going back to line 20 runs `CLR`, which would have wiped the high score, so line 791 keeps it at
+  `$7710-$7712` and line 50 reads it back. The demo's return to the title used to lose it too.
+- The demo does not play the dirge; it returns to the title as before.
+
+Pinned by `game_over.*`, which loses every lander twice in a player's game.
+
+141 canonical and 144 capacity checks pass, with the motion oracle 6 of 6 on both. The bank-0
+package is untouched. The title and the dirge were also loaded on a Commodore 64 Ultimate, where
+the title ran correctly. The dirge has been measured from VICE recordings only, not on the machine.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
 `$8400`/`$87F8` (`poke648,132`), and the unchanged sprite payload is rebased from
 `$2E7C` to `$AE7C`. Both title and flight use `$DD00=$C5`, VIC bank `$8000`,
-screen matrix `$8400` and `hibase=$84`. Flight selects the character ROM at
-`$9000` with `$D018=$14` (read back as `$15`, bit 0 unused). The title instead
-selects its copied-and-patched RAM character set at `$8800` with `$D018=$12`.
-Line 40 restores the flight value before any collision-sensitive gameplay frame.
+screen matrix `$8400` and `hibase=$84`. Both select the
+copied-and-patched RAM character set at `$8800` with `$D018=$12` (read back as
+`$13`, bit 0 unused). Until the lunar-surface layer, flight used the character ROM
+at `$9000` with `$D018=$14`; that value is now written only during boot.
 
 `$D018=$18` selects blank RAM at `$A000`, which makes the display invisible and
 prevents the sprite/background collision latch that gates landing.
@@ -590,8 +897,8 @@ of heap through the message concatenations in lines 775, 778 and the post-mortem
 lines 1908/1912/1918, so `FRETOP` descends monotonically.
 
 BASIC's own collector cannot rescue this. It only triggers when `FRETOP` meets
-`STREND`, which is `$37DD` — below the RNG buffer at `$4800`, the RNG code at
-`$4400` and the music player at `$4200`. The heap therefore reaches the screen
+`STREND`, which is `$37DD` — below the RNG buffer, the RNG code and the music
+player (modules now fill `$6500-$7FFF`, then `$4200-$4BFF`). The heap therefore reaches the screen
 matrix, 6,144 bytes down, long before any automatic collection.
 
 Measured on an unattended attract run of the pre-fix canonical PRG, sampling
@@ -628,6 +935,9 @@ This hazard is specific to bank 2. In `archived/lunalight-bank0.bas` the screen 
 no equivalent.
 
 ### Title tableau regressions: three separate faults
+
+(The painted title screen has since replaced this tableau. The faults are kept because
+the rules they taught still hold.)
 
 The animated title tableau landed with three defects that surfaced in sequence.
 All three are worth keeping on the record because two of them look like memory
@@ -712,7 +1022,8 @@ just fetched, breaking key-exits-attract.
 
 No fixed-point/TI physics, gravity, thrust, fuel, horizontal scaling, spawn
 retune, change-only hot-loop HUD, Mars mode, or machine-code feature rewrite was
-retained.
+retained. Machine code for the terrain came later, at the owner's request (see
+"Terrain in machine code").
 
 ## Capacity of the freed region
 
@@ -721,9 +1032,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$3A22` | 12,834 loaded code bytes (12,836-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$3A23-$4022` | 1,536 |
-| `0xAA` filler through the ceiling | `$4023-$41FF` | 477 |
+| Canonical code | `$0801-$3636` | 11,830 loaded code bytes (11,832-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$3637-$3C36` | 1,536 |
+| `0xAA` filler through the ceiling | `$3C37-$64FF` | 10,441 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -737,8 +1048,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 477 bytes of contiguous filler plus the reserve above the
-code, well clear of the music player at `$4200`. The title's separate character
+still demonstrates 10,379 bytes of contiguous filler plus the reserve above the
+code, well clear of the dirge module at `$6200`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.
@@ -750,23 +1061,23 @@ what keeps the heap from ever descending that far.
 | `make verify-baseline` | Exact byte match: `archived/luna081426.bas` retokenizes to `current/luna081426` |
 | `make verify-blitz-motion` (canonical, `$8400`/`$87F8`/`$AE7C`) | 6 of 6 samples within the recorded tolerances |
 | `make verify-bank0-motion` (fallback, `$0400`/`$07F8`) | 6 of 6 samples within the recorded tolerances |
-| `make verify-bank2` (canonical runtime suite) | Canonical runtime gate, including the RAM title charset, the `$A000` heap ceiling on every title entry (`title.memsiz_clear_of_sprite_pointers`, `title.reentry_uses_normal_memsiz`), attract return plus F7 flight restart (`title.reentry_f7_starts_flight`), title tableau re-entry, four-cell pad geometry, two-colour flag layover, bounded LEM fills, attract cadence and string-heap reclamation |
+| `make verify-bank2` (canonical runtime suite) | Canonical runtime gate, including the RAM title charset, the `$A000` heap ceiling on every title entry (`title.memsiz_clear_of_sprite_pointers`, `title.reentry_uses_normal_memsiz`), attract return plus F7 flight restart (`title.reentry_f7_starts_flight`), the title picture against its packed source, its split and sprites, title re-entry, four-cell pad geometry, two-colour flag layover, bounded LEM fills, attract cadence and string-heap reclamation |
 | `make verify-blitz-gameplay` (canonical aggregate) | Motion oracle plus the canonical runtime suite |
 | `make verify-bank2-capacity` | Padded artifact (`BANK2_RUNTIME_RESERVE=1536`): motion oracle, runtime suite and `capacity.free_filler_intact_above_basic_data` |
 | Attract soak, post-fix | 7,870 C64 seconds (131 minutes) of continuous demo: lowest `FRETOP $9F88`, peak heap in flight 120 bytes, no descent toward the screen matrix |
 | Bank-0 collision control descent | `$D01F` union `$D1`, first latch at sprite Y 204 on `build/lunalight-bank0-blitz-full.prg` (`reference.sprite_background_collision_latched`) |
-| `make smoke` | Exit screenshot captures the animated title tableau and its `press f7 to start` prompt. The chunky logo uses custom RAM character codes, so the plain screen decoder does not spell it out |
-| `make d64-boot` | `build/lunalight.d64` lists one 186-block `lunalight` PRG with 478 blocks free, autoloads, and reaches the same title screen |
+| `make smoke` | Exit screenshot captures the title picture and its `press f7 to start` prompt. The logo is part of the picture, so the screen decoder does not spell it out |
+| `make d64-boot` | `build/lunalight.d64` lists one 202-block `lunalight` PRG with 462 blocks free, autoloads, and reaches the same title screen |
 
 ## Load cost of the promoted package
 
-The canonical load image spans `$0801-$C073` (47,221 bytes) because a single
-`,8,1` load must place the code, music, RNG, title character set and sprites at
+The canonical load image spans `$0801-$CFDA` (51,164 bytes) because a single
+`,8,1` load must place the code, music, RNG, title character set, sprites and title picture at
 their fixed addresses. The bank-0
 fallback image is 15,239 bytes. Measured under `-warp`: still loading at
-110,000,000 cycles, title screen up at 130,000,000, attract mode by 150,000,000.
+120,000,000 cycles, title screen up at 135,000,000, attract mode about 32,000,000 later.
 `SMOKE_CYCLES` was raised from 80,000,000 (which captured a mid-load
-`searching for *` / `loading` screen) to 135,000,000, and `BENCH_CYCLES` from
+`searching for *` / `loading` screen) to 135,000,000 and then, with the title picture, to 145,000,000, and `BENCH_CYCLES` from
 100,000,000 to 200,000,000 so the unwarped run reaches attract-mode flight. Both
 runs pass `+autostart-delay-random` so the capture point is deterministic. The
 bench run measured ~100 s of wall clock, because the SID dump device does not
@@ -774,9 +1085,9 @@ throttle emulation to 100%.
 
 | Artifact | Load image | Bytes |
 | --- | --- | --- |
-| Canonical `build/lunalight-blitz-full.prg` | `$0801-$C073` | 47,221 |
+| Canonical `build/lunalight-blitz-full.prg` | `$0801-$CFDA` | 51,164 |
 | Bank-0 fallback `build/lunalight-bank0-blitz-full.prg` | `$0801-$43E5` | 15,335 |
-| Capacity `build/lunalight-bank2-capacity-full.prg` | `$0801-$C073` | 47,221 |
+| Capacity `build/lunalight-bank2-capacity-full.prg` | `$0801-$CFDA` | 51,164 |
 
 The `strict` mode of `tools/verify-blitz-gameplay.py` compares the entire decoded
 screen. That only ever described the bank-0 static-terrain screen, so it is no

@@ -26,7 +26,7 @@ Several conventions make it easier to read:
   as `187` means the shape at bank base `$8000 + 187 * 64`.
 
 The game uses VIC bank 2: screen matrix `$8400`, sprite-pointer table `$87F8`,
-title character set `$8800`, character ROM `$9000`, and sprite payload starting
+shared RAM character set `$8800`, character ROM `$9000`, and sprite payload starting
 at `$AE7C`.
 
 ## Program flow
@@ -42,7 +42,7 @@ at `$AE7C`.
  │   └─ 1320 crash explosion → scoring
  └─ 840  prepare next round
 
-1020 title tableau and idle timer
+1020 title screen and idle timer
 1100 procedural terrain and pads
 1920 attract target selection; 1950 attract autopilot
 ```
@@ -56,11 +56,12 @@ score. Any key or joystick input during the demo returns to the cold-start title
 | Lines | What happens | Why it matters |
 | --- | --- | --- |
 | 10 | A historical `REM SAVE` command. | It is a comment; `REM` consumes the rest of the line. |
-| 20 | `CLR` clears variables; bank 2, screen `$8400`, and `$D018=$14` are selected. `rv$` and `bl$` are created. | This is also the re-entry point for `GOTO 20` from attract mode, game over and the `F7` pause exit, so everything the title needs must be (re)established here. `MEMSIZ` is deliberately **not** touched: see line 40 and the `$8800` note in the title section. `rv$` is a debug label; `bl$` is 40 spaces for erasing a message row. |
+| 20 | Stop the in-flight sound (`SYS 27907`) so the title music can take the interrupt. `CLR` clears variables; the screen goes black, because the collector in line 30 needs about 4 seconds; bank 2, screen `$8400`, and `$D018=$14` are selected. `rv$` and `bl$` are created. | This is also the re-entry point for `GOTO 20` from attract mode, game over and the `F7` pause exit, so everything the title needs must be (re)established here. `MEMSIZ` is deliberately **not** touched: see line 40 and the `$8800` note in the title section. `rv$` is a debug label; `bl$` is 40 spaces for erasing a message row. |
 | 25 | Dimension the six pad arrays and the 40-cell terrain-height array. | `DIM` reserves indexed storage before play begins. |
-| 30 | Call RNG `collect`, install title music, call the title routine, then uninstall and clear the SID. | The order is load-bearing: the entropy collector uses SID voice 3, which the music IRQ would otherwise overwrite. |
+| 30 | Call RNG `collect`, unpack the title picture (`SYS 32768`), install title music, call the title routine, then shut down the title (`SYS 32774`), stop the music, clear the SID and start the in-flight sound (`SYS 27904`). | The order is load-bearing: the entropy collector uses SID voice 3, which the music IRQ would otherwise overwrite. The title hooks the interrupt after the music and must let go of it first. |
 
-`$D018=$14` selects screen `$8400` and the character ROM image at `$9000`.
+`$D018=$14` selects screen `$8400` and the character ROM image at `$9000`. It is
+only a boot value: the title and flight both switch to the RAM set with `$12`.
 Writing `$18` instead would point the VIC at blank RAM at `$A000`; the display
 would disappear and the sprite/background collision latch used for landing would
 not work.
@@ -69,8 +70,8 @@ not work.
 
 | Lines | What happens |
 | --- | --- |
-| 40 | Assert `MEMSIZ=$A000`, disable title sprites, restore `$D018=$14`, clear the screen, and cache VIC (`v`), SID (`s`), screen (`sn`), colour RAM (`bc`), and RNG-table (`rb`) addresses. |
-| 50 | Define the HUD label strings, initial spawn position/momentum (`ep`/`hp`), and colour-RAM base `lc`. |
+| 40 | Assert `MEMSIZ=$A000`, disable title sprites, assert `$D018=$12`, clear the screen, and cache VIC (`v`), SID (`s`), and RNG-table (`rb`) addresses. |
+| 50 | Set the initial spawn position/momentum (`ep`/`hp`) and read the stored high score. |
 | 60 | Set sprite-pointer base `pn=$87F8`, fuel, lives, next spawn speed, and command-module X; build terrain with `GOSUB 1100`. Attract mode also picks its first target. |
 | 70–80 | Give sprites 2 and 3 the Earth shapes (253 and 254), colours, and shared position `(60,60)`. Sprite 3 is the blue disc; sprite 2 supplies white detail. |
 | 90 | Start a round: `po` is lander Y, `pp` is lander X, and `hm` is horizontal momentum. |
@@ -105,7 +106,7 @@ uses it to choose the matching thrust equation.
 | --- | --- |
 | 220 | Fire button or Shift: enable all eight sprites (`$D015=255`), remember that thrust is active in `q`, and configure the engine. |
 | 230–235 | Coast: add gravity (`m2=m2+.6`), silence the engine voice, and disable only sprite 6 exhaust (`$D015=191`). |
-| 240 | Program SID voice 1 as the engine sound. |
+| 240 | Program SID voice 1 as the engine sound. Volume is written as 31, not 15: bit 4 keeps the low-pass filter on for the ambience. |
 | 245–290 | Dispatch on attitude. Upright thrust subtracts `.6` from vertical momentum and costs one fuel; angled attitudes also alter `hm` and cost two or three fuel. |
 
 These float equations are the original landing feel. Do not change the `.6`,
@@ -127,19 +128,20 @@ two flag sprites. `fh=67+fm` additionally enables the high bit for outline,
 fill, and exhaust, while intentionally leaving sprite 7's bit clear: the module
 must remain below X=256.
 
-## HUD update (500–621)
+## Dashboard update (500–600)
 
-The HUD is deliberately printed only in the upper rows; printed characters are
-solid collision targets for the LEM.
+The readings are drawn by `src/dials.s` in rows 1-5, columns 28-39. Anything on
+screen is a solid collision target for the LEM, so the dashboard stays in the upper rows.
 
 | Lines | What happens |
 | --- | --- |
-| 500–531 | Choose green/yellow/red from vertical speed and print `VEL` plus `INT(m2)`. |
-| 535–571 | Clamp fuel at zero, choose its warning colour, and print `FUEL`. |
-| 580–621 | Clamp horizontal speed to displayable values, choose a colour, and print `HORZ`. |
+| 500 | Take the whole part of the fall speed. The dashboard shows no less than -99. |
+| 535 | Clamp fuel at zero. |
+| 580–590 | Clamp horizontal speed to displayable values. |
+| 600 | Poke the three readings and call the update. It chooses the colours, prints the numbers and moves the needles. |
 
-`c$` is a left cursor movement followed by a space. It erases an old final digit
-when a displayed number gets shorter.
+The update always takes the same time, which was chosen to match the printing it
+replaced. That time is part of the flight loop's pace, and so of the physics.
 
 ## Collision, landing, and refuelling (630–706)
 
@@ -164,9 +166,11 @@ when a displayed number gets shorter.
 | 730 | Silence the engine and wait 26 jiffies before calculating results. |
 | 740 | A landing within three pixels of the pad centre earns a two-thirds pad-value bonus. |
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
-| 770–780 | Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
-| 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. An attract game-over goes back to line 20. |
+| 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
+| 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. Line 791 stores the high score at `$7710-$7712`, out of reach of `CLR`. An attract game-over goes back to line 20. |
+| 829–831 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, and restore the flag/module sprites and status bar. A crash skips this and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
+| 836–837 | Park the lander, fill and exhaust at Y 28. Line 235 enables them before line 430 has moved them to the new spawn, so a stale position would flash on the terrain. |
 | 839–840 | Clear round bookkeeping, force a string collection with `gc=FRE(.)`, wait 10 jiffies, re-enter the flag placement at 1197 (which also rewrites the sprite pointers via 1210), drop the lander/fill/exhaust enable bits, and spawn the next round. |
 
 The forced `FRE(.)` is essential. `MEMSIZ` is `$A000` throughout; without a
@@ -180,47 +184,46 @@ next round with garbage shapes.
 
 | Lines | What happens |
 | --- | --- |
-| 900 | Read the next byte from the RNG table at `$4800` and increment `ri`. |
-| 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, rebuild terrain, and continue. |
-| 982–986 | Centre a message on row 8, type one character at a time with SID clicks, wait 153 jiffies, then erase its full 40-column row. |
-| 990–1010 | Clear SID registers, make the short click, wait one jiffy, and release the gate. |
+| 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
+| 960–967 | After a player's game over, swap the flight sound for the funeral march (`SYS 25088`) and wait until it ends or `F7` is pressed. If it ends, go back to line 20 and the title. |
+| 970 | `F7`: restart the flight sound, reset game counters, clear the old message, return to level 1, rebuild terrain, and continue. |
+| 982–986 | Centre a message on row 8, type one character at a time with SID clicks (silently while a jingle plays: `ck`), wait 153 jiffies, then erase its full 40-column row. The game-over message skips the wait and goes to line 960. |
+| 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1160 erases it. |
+| 990–1010 | Make the short click on voice 1 only, then wait, 4 jiffies in all. When `ck` is set, just wait. |
 
-All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 17420`. This waits
+All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 30732`. This waits
 for KERNAL jiffies rather than burning CPU cycles in an empty `FOR` loop.
 
-## Title tableau and attract idle (1020–1097)
+## Title screen and attract idle (1020–1090)
 
-The title is a title-only graphics mode. It uses its own RAM character set and
-all eight sprites, then line 40 returns the machine to the normal flight mode.
+[`src/title.s`](../src/title.s) draws and animates the title; BASIC prints two lines of text and watches for input. Line 30 has already unpacked the picture with `SYS 32768`, before the music starts, because unpacking holds interrupts off.
 
 | Lines | What happens |
 | --- | --- |
-| 1020 | Turn off inherited sprites, select title character RAM with `$D018=$12`, clear the screen, and set border/background colours. |
-| 1025–1028 | Assign all eight title sprite pointers, positions, colours, and normal-priority settings. The title scene uses LEM outline/fill/exhaust, Earth pair, flag pair, and module. |
-| 1030–1035 | Print the text title, then replace its letter cells with custom character codes 240–247 to make the chunky logo. |
-| 1040–1070 | Print license/contributor credits and the `F7` start prompt; write eight dim star characters; initialise title animation state (`ta`, `tm`, `ty`, `bd`, `tw`). `bd` is the bob direction and must stay separate from terrain colour `td`; `tw` is the twinkle phase. |
-| 1072–1088 | Read music-loop length from `$4206/$4207`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
-| 1092–1097 | Every four jiffies, move the module, bob the LEM, co-register its fill and exhaust, alternate the exhaust enable bit, and twinkle selected stars. The twinkle phase is the bounded counter `tw=(tw+1)and3`, **not** `TI AND 8`: `TI` passes 32767 jiffies after roughly nine minutes of uptime and `AND` would then raise `ILLEGAL QUANTITY`. |
+| 1020 | Clear the text screen and black out the background, then fade the picture in with `SYS 32771`. |
+| 1030–1040 | Print the `F7` prompt on row 20 and the credit on row 22. Rows 0–18 are the picture, row 19 must stay empty for the split, and the module writes the scroller on row 24. |
+| 1072–1090 | Read music-loop length from `$6906/$6907`; start attract mode after one whole song without input. Any other key or joystick movement resets the timer. |
 
 [`tools/make-title-charset.py`](../tools/make-title-charset.py) copies the normal
-character ROM into `$8800-$8FFF` and replaces only the logo and star glyphs.
+character ROM into `$8800-$8FFF` and replaces the star and lunar-surface
+codes.
 That page lies in the string heap's descent path, but **do not** lower `MEMSIZ`
 to `$8800` to protect it: `MEMSIZ` is the top of string space, so the heap's
 first byte would be `$87FF` and the collection forced by line 840 would rewrite
 the sprite pointers at `$87F8-$87FF`. `MEMSIZ` stays at `$A000` and that same
 per-round collection is what keeps the heap clear of `$8FFF`. Line 40 asserts
-`MEMSIZ=$A000` and restores `$D018=$14`; the latter is required for the visible
-character ROM and landing collision latch.
+`MEMSIZ=$A000` and `$D018=$12`; flight draws the ground from the same page, so
+damage there would also damage the collision surface.
 
 ## Procedural terrain and pads (1100–1200)
 
 | Lines | What happens |
 | --- | --- |
-| 1100 | Clear the display, hide title sprites, refill the RNG table, reset the random index, and choose terrain greys. |
-| 1102–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 1–12. |
-| 1136–1165 | Define five pad bands, choose a shifted ordering of height classes, choose each four-character-wide pad, and store both display and sprite-space geometry. Exactly one low pad becomes the refuel pad. |
-| 1175–1190 | Paint each terrain cell into screen RAM and colour RAM. Slope glyphs 108/123 are used at height transitions; solid terrain uses reverse space 160. |
-| 1192–1196 | Paint each pad surface green with yellow end caps. |
+| 1100 | Clear the display, hide title sprites, show the level message and, above level 1, start the level-up jingle (`SYS 27910`). |
+| 1103 | Refill the RNG table. Give the level to the terrain module (capped at 255), draw the ground with `SYS 28928`, and move `ri` past the random bytes it used. |
+| 1110 | Read each pad's height and leftmost column back from the module. Height 0 means this level drops the pad: `pw(i)` stays 0, and every pad loop skips it. |
+| 1142–1153 | Set each pad's width, points and sprite-space position. The first low pad becomes the refuel pad. |
+| 1160 | Hold the level message for 45 jiffies, then erase it. |
 | 1197–1200 | Compute the flag position and high-X masks, install the flag/module sprites, and restore the normal cursor tile. Line 1197 computes `fx`/`fm` and line 1198 computes `fh`/`fy` before `GOSUB 1210`; both tails must stay **unconditional**. Folding them into the `IF fx>255` clause makes 1197 fall through into 1198's `GOSUB 1197` and recurse without bound, which presents as a hang plus spreading RAM corruption right after the terrain is drawn. Line 840 re-enters here at 1197. |
 
 The pad width is always four glyphs, or 32 pixels. Because the LEM is 24 pixels
@@ -245,7 +248,7 @@ because they are terrain greys.
 | --- | --- |
 | 1270–1310 | Pause loop. `F1` resumes; `F7` cold-restarts at line 20; `HOME` prints `rv$` and stops for debugging. |
 | 1320–1420 | Crash presentation. It silences the engine, assigns four explosion pointers before enabling them, packs high-X bits, animates pointers 203–212 with six-jiffy frames, then leaves the Earth pair visible. |
-| 1500–1520 | Draw the bottom status line: high score, score, and LEM count. Attract mode adds `ATTRACT` at home. |
+| 1500–1520 | Draw the bottom status line: high score, level, score, and LEM count. Attract mode adds `ATTRACT` at home. |
 
 ## Landing dust (1700–1705)
 
@@ -266,12 +269,16 @@ The game deliberately prints one sentence per crash, never a stack of messages.
 
 ## Attract target selection and autopilot (1920–1984)
 
+The demo flies in four stages, held in `ap`: 0 dive, 1 pull-up, 2 fall, 3 late burn.
+
 | Lines | What happens |
 | --- | --- |
-| 1920–1926 | Pick a pad different from the previous one. Below 400 fuel, prefer the refuel pad. Normally aim `tx=px(al)+4`, which puts the LEM centre over the pad centre; every fourth target deliberately aims 16 pixels left of the pad. |
-| 1950–1952 | Any real key, stick movement, or Shift restarts at line 20. Do not add a `PEEK(197)` guard around a `GET` here: `PEEK(197)` reads 64 when no key is down, so the test is always true and the extra `GET` would clear the `z$` line 160 just read. |
-| 1953–1967 | Measure horizontal/vertical error; remain high while crossing, then choose a late-burn vertical target and desired horizontal correction. |
-| 1968–1975 | Turn the desired correction into the same synthetic joystick bits (`jv`) used by human input, then fall through to normal rotation/thrust handling at line 170. |
+| 1920–1926 | Pick a pad different from the previous one. Skip pads that do not exist at this level (`pw=0`). Below 600 fuel, prefer the refuel pad. Normally aim `tx=px(al)+4`, which puts the LEM centre over the pad centre; every fourth target deliberately aims 16 pixels left of the pad. |
+| 1930–1940 | Dive (`ap=0`). Aim at a point `wo` = 80 pixels beside the pad, at a horizontal speed timed to reach it as the fall reaches Y 98. |
+| 1950–1951 | Any real key, stick movement, or Shift restarts at line 20. Do not add a `PEEK(197)` guard around a `GET` here: `PEEK(197)` reads 64 when no key is down, so the test is always true and the extra `GET` would clear the `z$` line 160 just read. |
+| 1952–1960 | Measure the error, pick the side to approach from, and advance `ap`: at Y 98 start the pull-up, over the pad start the fall, at braking distance start the burn. |
+| 1961–1964 | Vertical and horizontal targets for the last three stages. The pull-up climbs at speed 9 while drifting across at 6 or less, which draws the J. |
+| 1966–1976 | Turn the desired correction into the same synthetic joystick bits (`jv`) used by human input, then fall through to normal rotation/thrust handling at line 170. |
 | 1980–1984 | Keyboard fallback: cursor right/down set the same rotate bits while preserving the stick's fire bit. |
 
 The autopilot does not have a special physics path. It simply manufactures the
@@ -286,16 +293,21 @@ Thirteen yellow post-mortem sentences. Line 1916 uses `RESTORE` then repeated
 
 ## Embedded machine-code helpers
 
-Two modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
+Seven modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
 addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
-| [`src/music.s`](../src/music.s) | `$4200-$43F0` | 16896 install; 16899 uninstall | Three-voice IRQ title music. `$4206/$4207` publishes the title song's length in jiffies. |
-| [`src/rng.s`](../src/rng.s) | `$4400-$4BFF` | 17408 collect; 17411 refill; 17420 wait | TOD/RNG collection, 1024-byte table at `$4800`, and jiffy-clock delays. |
+| [`src/dirge.s`](../src/dirge.s) | `$6200-$64D0` | 25088 start; 25091 stop | Game-over music, 18.5 seconds. 25094 is 1 while it plays. |
+| [`src/dials.s`](../src/dials.s) | `$6500-$6862` | 25856 draw; 25859 update | Dashboard. In: fall speed + 128 at 25862, drift + 128 at 25863, fuel at 25864/25865. |
+| [`src/music.s`](../src/music.s) | `$6900-$6CFC` | 26880 install; 26883 uninstall | Three-voice IRQ title theme. `$6906/$6907` publishes its length in jiffies. |
+| [`src/sound.s`](../src/sound.s) | `$6D00-$7012` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
+| [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
+| [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
+| [`src/title.s`](../src/title.s) | `$8000-$83FD`, `$C080-$CFDA` | 32768 unpack; 32771 show; 32774 stop | Title picture, split screen, sprites, logo light and scroller. |
 
 The `wait` call reads its delay count from address 679. For example,
-`POKE 679,26:SYS 17420` waits about 26/60 of a second on both PAL and NTSC
+`POKE 679,26:SYS 30732` waits about 26/60 of a second on both PAL and NTSC
 because the KERNAL jiffy interrupt runs at 60 Hz.
 
 ## Variable cheat sheet
@@ -313,9 +325,8 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `tp` / `pt` / `bs` / `hs` | Turn points, session score, centre bonus, high score. |
 | `nm` / `nf` / `cr` | LEMs remaining, game-over flag, crash-resolution flag. |
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
-| `ta` / `tm` / `ty` / `td` | Title animation time, module X, LEM Y, and LEM Y direction. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
-| `rb` / `ri` | RNG-table base `$4800` and next-byte index. |
+| `rb` / `ri` | RNG-table base `$7C00` and next-byte index. |
 
 ## Related docs
 
@@ -323,5 +334,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | --- | --- |
 | [README.md](../README.md) | Controls, build commands, packaging, and memory map. |
 | [feature-layering.md](feature-layering.md) | Capacity measurements, verification evidence, and design constraints. |
+| [src/sound.s](../src/sound.s) | Jingles, ambience and the constants that set how loud the ambience is. |
+| [src/terrain.s](../src/terrain.s) | Terrain generator and painter: height walk, pad placement, slopes, shading and craters. |
 | [src/music.s](../src/music.s) | Title music implementation and tempo constants. |
 | [src/rng.s](../src/rng.s) | Entropy collector, PRNG table, and jiffy wait implementation. |
