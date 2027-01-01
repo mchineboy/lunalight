@@ -32,13 +32,28 @@ jobs:
           tar -xzf /tmp/vice.tar.gz -C /tmp/vice-source --strip-components=1
           cp -R /tmp/vice-source/data/. "$HOME/.local/share/vice/"
 
+      # v1.* is the locked 2026 version, v2.* is Phase 3. MOSpeed's output for Phase 3
+      # no longer fits below the landing scene, so only Phase 2 ships it.
+      - name: Choose the phase
+        run: |
+          case "$GITHUB_REF_NAME" in
+            v1.*) echo "PHASE=phase2-2026"; echo "MOSPEED=yes" ;;
+            v2.*) echo "PHASE=phase3-triple-a"; echo "MOSPEED=no" ;;
+            *) echo "no phase for $GITHUB_REF_NAME" >&2; exit 1 ;;
+          esac >> "$GITHUB_ENV"
+
       - name: Verify and build release artifacts
         run: |
-          xvfb-run --auto-servernum make verify-blitz-gameplay d64 d64-mospeed
+          make verify-locks
+          cd "$PHASE"
+          xvfb-run --auto-servernum make verify-blitz-gameplay d64
           test -s build/lunalight-blitz-full.prg
-          test -s build/lunalight-mospeed-full.prg
           test -s build/lunalight.d64
-          test -s build/lunalight-mospeed.d64
+          if [ "$MOSPEED" = yes ]; then
+            make d64-mospeed
+            test -s build/lunalight-mospeed-full.prg
+            test -s build/lunalight-mospeed.d64
+          fi
           cp build/lunalight.d64 build/lunalight-blitz.d64
 
       - name: Create GitHub release
@@ -46,12 +61,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          cd "$PHASE"
           assets=(
             build/lunalight-blitz-full.prg
-            build/lunalight-mospeed-full.prg
             build/lunalight-blitz.d64
-            build/lunalight-mospeed.d64
           )
+          if [ "$MOSPEED" = yes ]; then
+            assets+=(build/lunalight-mospeed-full.prg build/lunalight-mospeed.d64)
+          fi
+          # Phase 3 stays a pre-release, so "latest" keeps meaning the finished game.
+          flags=()
+          if [ "$PHASE" = phase3-triple-a ]; then flags+=(--prerelease); fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
@@ -59,5 +79,6 @@ jobs:
             gh release create "$TAG" "${assets[@]}" \
               --verify-tag \
               --generate-notes \
+              "${flags[@]}" \
               --title "Lunalight $TAG"
           fi

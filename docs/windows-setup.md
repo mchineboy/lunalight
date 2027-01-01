@@ -49,8 +49,8 @@ That command should print six paths. If it does, make the canonical game:
 xvfb-run -a make
 ```
 
-The playable result is `build/lunalight-blitz-full.prg`. Do not try to play
-`build/lunalight.prg`: that is the readable BASIC source used by the compiler,
+The playable result is `phase3-triple-a/build/lunalight-blitz-full.prg`, the version in
+development. Do not try to play `phase3-triple-a/build/lunalight.prg`: that is the readable BASIC source used by the compiler,
 not a complete game image.
 
 ## 3. Install VICE for Windows
@@ -62,13 +62,13 @@ unzip it, and run `x64sc.exe` once.
 From Ubuntu, open the finished build folder in Windows Explorer:
 
 ```bash
-cd ~/lunalight
+cd ~/lunalight/phase3-triple-a
 explorer.exe build
 ```
 
 In that Explorer window, start `lunalight-blitz-full.prg` from VICE with
-**File → Autostart disk/tape image**. The included
-`lunalight.d64` is an alternative disk image; in VICE use **File → Attach disk
+**File → Autostart disk/tape image**. `make phase3-d64` also makes
+`lunalight.d64`, a disk image; in VICE use **File → Attach disk
 image**, then type `LOAD"*",8,1` and `RUN`.
 
 ## 4. Install and use Cursor
@@ -91,26 +91,30 @@ to avoid a conflict.
 The source to edit is:
 
 ```text
-src/lunalight.bas
+phase3-triple-a/src/lunalight.bas
 ```
+
+Do not edit anything in `phase1-original/` or `phase2-2026/`. Those two games are locked, and
+`make verify-locks` reports any change to them.
 
 Use lower-case BASIC source. Do not edit anything in `build/`; the next build
 recreates that folder. Before asking Cursor to make a game change, have it read
-`AGENTS.md`, `docs/lunalight-bas.md`, and `docs/feature-layering.md` first. The
+`AGENTS.md`, `phase3-triple-a/docs/lunalight-bas.md`, and
+`phase2-2026/docs/feature-layering.md` first. The
 first is the project's safety and build guide, the second is a beginner-friendly
 map of the BASIC source, and the third explains the memory and verification
 constraints. A useful first prompt is:
 
 ```text
-Read AGENTS.md, docs/lunalight-bas.md, and docs/feature-layering.md. Explain how
-src/lunalight.bas starts a round, but do not edit any files.
+Read AGENTS.md, phase3-triple-a/docs/lunalight-bas.md, and
+phase2-2026/docs/feature-layering.md. Explain how phase3-triple-a/src/lunalight.bas starts a round, but do not edit any files.
 ```
 
 After a small source edit, build and test in Cursor's Ubuntu terminal:
 
 ```bash
 xvfb-run -a make
-xvfb-run -a make verify-blitz-gameplay
+xvfb-run -a make verify
 ```
 
 Never use `make -j`: the VICE-driven checks must run one at a time.

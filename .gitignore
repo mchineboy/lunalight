@@ -3,6 +3,6 @@ build/
 from_dads_nas/
 pkg/
 bin/
-tools/mospeed/basicv2.jar
-tools/reblitz64/
+**/tools/mospeed/basicv2.jar
+**/tools/reblitz64/
 __pycache__/
