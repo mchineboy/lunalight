@@ -55,6 +55,7 @@ Section map of the canonical BASIC source:
 | [`historical/lunalight-m3x1.bas`](historical/lunalight-m3x1.bas) | Reference: 2024 M3X1 rewrite |
 | [`historical/lunalight-experimental.bas`](historical/lunalight-experimental.bas) | Reference: 2024 LUNAON1 fork |
 | [`historical/lunalight-1985.bas`](historical/lunalight-1985.bas) | Reference: 1985 LIST decompilation |
+| [`historical/lunalight-1985.sid`](historical/lunalight-1985.sid) | The original music of the 1985 version, extracted as a SID file |
 | [`historical/LUNALIGH.D64`](historical/LUNALIGH.D64) | Historical 1985 disk image |
 
 Source text is lowercase: `petcat` maps lowercase ASCII to PETSCII uppercase.
