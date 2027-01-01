@@ -3,6 +3,11 @@
 Commodore 64 lunar lander by Steven Hardison and Tyler Hardison
 ([MIT License](LICENSE)).
 
+**Watch on YouTube**
+
+- [How Lunalight evolved from 1985 to 2026](https://youtu.be/fSv5jpQ2jqM) (2:14) compares the original game with the updated version and shows all three landing outcomes.
+- [Lunalight Flight School](https://youtu.be/MYLfIdBQM_I) (2:21) shows how to make a steady descent, brake late to save fuel, and cross a ridge to reach another pad.
+
 ![Lunalight title screen and attract-mode landing](docs/lunalight-gameplay.gif)
 
 Canonical playable path: **`src/lunalight.bas`** compiled with the original
