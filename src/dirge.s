@@ -122,6 +122,9 @@ stop:
     lda #0
     sta installed
     sta playing
+    cli                        ; unhooked, so nothing else writes to the SID now
+; The interrupt calls this too, before the KERNAL has acknowledged the timer, so it
+; must leave interrupts masked.
 silence:
     ldx #$18
     lda #0
@@ -129,7 +132,6 @@ silence:
     sta v1,x
     dex
     bpl @voice
-    cli
     rts
 
 quiet:
