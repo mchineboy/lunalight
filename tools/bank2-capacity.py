@@ -42,7 +42,11 @@ def main() -> int:
     parser.add_argument("--code-prg", type=Path, required=True)
     parser.add_argument("--sprite-prg", type=Path, required=True)
     parser.add_argument("--original-sprite-prg", type=Path, required=True)
-    parser.add_argument("--music-prg", type=Path, required=True)
+    parser.add_argument("--ceiling-prg",
+        type=Path,
+        required=True,
+        help="first machine-code module above the compiled code",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--filler-value", type=byte, default=0xAA)
@@ -55,14 +59,14 @@ def main() -> int:
     parser.add_argument(
         "--extend-to",
         type=address,
-        help="last address the padded payload occupies (default: music start - 1)",
+        help="last address the padded payload occupies (default: module start - 1)",
     )
     args = parser.parse_args()
 
     code_addr, code = load_prg(args.code_prg)
     sprite_addr, sprites = load_prg(args.sprite_prg)
     original_addr, original = load_prg(args.original_sprite_prg)
-    music_addr, music = load_prg(args.music_prg)
+    ceiling_addr, _ = load_prg(args.ceiling_prg)
 
     code_end = code_addr + len(code) - 1
     if args.reserve_bytes < 0:
@@ -70,7 +74,7 @@ def main() -> int:
     reserve_start = code_end + 1
     reserve_end = code_end + args.reserve_bytes
     old_ceiling = original_addr - 1
-    new_ceiling = music_addr - 1
+    new_ceiling = ceiling_addr - 1
     extend_to = args.extend_to if args.extend_to is not None else new_ceiling
 
     failures: list[str] = []
@@ -89,10 +93,10 @@ def main() -> int:
             f"--extend-to ${extend_to:04X} overlaps the relocated sprites at "
             f"${sprite_addr:04X}"
         )
-    if extend_to >= music_addr:
+    if extend_to >= ceiling_addr:
         failures.append(
-            f"--extend-to ${extend_to:04X} overlaps the music player at "
-            f"${music_addr:04X}"
+            f"--extend-to ${extend_to:04X} overlaps {args.ceiling_prg.name} at "
+            f"${ceiling_addr:04X}"
         )
 
     filler_start = reserve_end + 1
@@ -115,7 +119,6 @@ def main() -> int:
         "bank2_layout": {
             "relocated_sprites": f"${sprite_addr:04X}-"
             f"${sprite_addr + len(sprites) - 1:04X}",
-            "music": f"${music_addr:04X}-${music_addr + len(music) - 1:04X}",
             "code_ceiling": f"${new_ceiling:04X}",
             "headroom_bytes": new_ceiling - code_end,
         },
@@ -143,7 +146,7 @@ def main() -> int:
         f"headroom {report['old_layout']['headroom_bytes']} bytes"
     )
     print(
-        f"bank-2 ceiling       ${new_ceiling:04X} (music start - 1)  "
+        f"bank-2 ceiling       ${new_ceiling:04X} (module start - 1) "
         f"headroom {report['bank2_layout']['headroom_bytes']} bytes"
     )
     print(f"headroom gain        {report['headroom_gain_bytes']} bytes")

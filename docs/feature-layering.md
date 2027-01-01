@@ -36,6 +36,8 @@ altered.
 | Same code with music and RNG moved to `$7600-$7FFF` | 13,142-byte PRG | `$0801-$3B54` | `$75FF` | 15,019 bytes |
 | Level progression and J-hook demo | 13,474-byte PRG | `$0801-$3CA0` | `$75FF` | 14,687 bytes |
 | Faster level changes | 13,703-byte PRG | `$0801-$3D85` | `$75FF` | 14,458 bytes |
+| Terrain in machine code | 12,168-byte PRG | `$0801-$3786` | `$70FF` | 14,713 bytes |
+| Jingles and flight ambience | 12,207-byte PRG | `$0801-$37AD` | `$6CFF` | 13,650 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -58,7 +60,7 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **14,458 bytes** before music.
+  retains **13,650 bytes** before the sound module.
 - The current code would overrun the old bank-0 sprite start by **3,289 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
@@ -688,6 +690,70 @@ All 126 canonical and 129 capacity checks pass, with the motion oracle 6 of 6 on
 Rewriting the noise and trim passes was also tried. It gave the same ground but no
 measurable gain, so it was dropped. Keys are not read during a level change.
 
+## Terrain in machine code
+
+The owner reopened machine code for the terrain once BASIC was at its limit.
+`src/terrain.s` (1,144 bytes at `$7100-$7577`) now does everything between the RNG
+refill and the pad scoring data: stars, heights, pads, trimming and painting.
+
+| | BASIC | Module |
+| --- | --- | --- |
+| Generate and draw the ground | about 5 s | 0.07 s (73,523 cycles at most) |
+| Cleared screen to flight | 5.7 s | 1.6 s |
+
+Most of the 1.6 seconds is the RNG refill (about 0.6) and a 45-jiffy hold, there so
+that the level message can be read.
+
+The ground is the same as before. `tools/terrain_model.py` was written from the BASIC
+generator and matched its screen on 20 levels, cell for cell. `make verify-terrain`
+then runs the module in a small 6502 interpreter on 1,368 grounds and requires every
+cell, colour, height and pad to match the model, with no write outside the display and
+the module's own data. `flight.ground_matches_reference_model` repeats the comparison
+on the running game.
+
+On a Commodore 64 Ultimate, levels 1 and 2 of the demo matched the model cell for cell
+and took 1.5 and 1.6 seconds. 127 canonical and 130 capacity checks pass, with the motion
+oracle 6 of 6 on both. The MOSpeed build flies its demo.
+
+One thing did change: empty cells in rows 12-23 no longer have their colour set to
+dark grey. Nothing is printed there, so it does not show.
+
+## Jingles and flight ambience
+
+`src/sound.s` (`$6D00-$7012`) plays two five-note jingles and a very quiet space
+ambience from the KERNAL interrupt. This reverses the older rule that flight leaves the
+SID alone; the owner asked for it.
+
+- **Level up**, 1.2 seconds: C, C, A flat, B flat, C, starting with "LEVEL n". It ends
+  before flight begins, so the level change takes no longer than before.
+- **Crash**, 1.4 seconds: a chromatic slide down, starting with the post-mortem line.
+  That line types silently, because the typing click would cut into voice 1.
+- **Ambience**: a filtered drone and sparse pings with one echo, on voices 2 and 3.
+  Voice 1 stays with the engine, explosion and click.
+
+A SID note always attacks to full level, so a low sustain alone is not quiet. The drone
+is started with no waveform until it has decayed to sustain 1 of 15. A ping is gated off
+2 frames into a half-second attack.
+
+Loudness from VICE recordings (RMS over 0.25 seconds, 6581 / 8580):
+
+| Sound | Level in dB |
+| --- | --- |
+| Title music | -19 / -20 |
+| Jingles | -18 to -25 / -21 to -28 |
+| Engine | -29 / -30 |
+| Ambience, drone alone | -48 / -48 |
+| Ambience, during a ping | -44 / -45 |
+
+BASIC used to wipe the whole SID on every typed character (line 990) and rewrite the
+volume register without the filter bit (lines 240 and 1400). Both would have chopped up
+the ambience. The click now touches voice 1 only, with waits that keep the old pace of
+4 jiffies a character.
+
+131 canonical and 134 capacity checks pass, with the motion oracle 6 of 6 on both, so
+the extra interrupt work does not change the flight. On a Commodore 64 Ultimate the demo
+played the level-up jingle on 3 landings and the crash jingle on a crash.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -838,7 +904,8 @@ just fetched, breaking key-exits-attract.
 
 No fixed-point/TI physics, gravity, thrust, fuel, horizontal scaling, spawn
 retune, change-only hot-loop HUD, Mars mode, or machine-code feature rewrite was
-retained.
+retained. Machine code for the terrain came later, at the owner's request (see
+"Terrain in machine code").
 
 ## Capacity of the freed region
 
@@ -847,9 +914,9 @@ range and proves the result still runs. With `BANK2_RUNTIME_RESERVE=1536`:
 
 | Region | Range | Bytes |
 | --- | --- | --- |
-| Canonical code | `$0801-$3D85` | 13,701 loaded code bytes (13,703-byte PRG) |
-| Zero-filled runtime workspace for BASIC's variables | `$3D86-$4385` | 1,536 |
-| `0xAA` filler through the ceiling | `$4386-$75FF` | 12,922 |
+| Canonical code | `$0801-$37AD` | 12,205 loaded code bytes (12,207-byte PRG) |
+| Zero-filled runtime workspace for BASIC's variables | `$37AE-$3DAD` | 1,536 |
+| `0xAA` filler through the ceiling | `$3DAE-$6CFF` | 12,114 |
 
 The padded artifact is the input to `make verify-bank2-capacity`, which runs the
 motion oracle and full runtime suite and checks that the filler above BASIC's
@@ -863,8 +930,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 12,922 bytes of contiguous filler plus the reserve above the
-code, well clear of the music player at `$7600`. The title's separate character
+still demonstrates 12,114 bytes of contiguous filler plus the reserve above the
+code, well clear of the sound module at `$6D00`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.

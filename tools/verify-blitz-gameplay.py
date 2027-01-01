@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from vice_monitor import ViceMonitor
+from vice_monitor import ViceMonitor, finish_position_update
 
 # The bank-2 title paints its logo from the RAM character set at $8800, so the
 # word "lunalight" is no longer PETSCII on screen. Match the prompt only, the
@@ -93,20 +93,6 @@ def advance_to_jiffy(monitor: ViceMonitor, target: int) -> None:
         current = jiffy_value(monitor.memory_paused(0x00A0, 0x00A2))
     if current != target:
         raise RuntimeError(f"missed deterministic jiffy {target}; stopped at {current}")
-
-
-def finish_position_update(monitor: ViceMonitor) -> None:
-    """Step past line 430 if the sample instant fell inside it.
-
-    The line writes the lander's position to sprite 0 and then to sprite 1, one
-    POKE at a time, so a snapshot between them mixes two frames. The step count is
-    bounded: sprites that really disagree still reach the comparison and fail it.
-    """
-    for _ in range(80):
-        x0, y0, x1, y1 = monitor.memory_paused(0xD000, 0xD003)
-        if (x0, y0) == (x1, y1):
-            return
-        monitor.advance_instructions(50)
 
 
 def hud_value(screen: list[str], label: str) -> int | None:

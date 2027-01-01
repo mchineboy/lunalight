@@ -22,7 +22,8 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from vice_monitor import ViceMonitor
+import terrain_model
+from vice_monitor import ViceMonitor, finish_position_update
 
 TITLE_NEEDLES = ("press f7 to start",)
 FLIGHT_NEEDLES = ("vel", "fuel", "horz")
@@ -58,8 +59,15 @@ PAD_EDGE_COLOR = 7
 # against black sky, so the front sprite has to be the lighter of the pair, and
 # neither colour may be 11 or 12 because the terrain is painted in those greys.
 # The soundtrack belongs to the title screen alone. SYS 30208 points $0314 at
-# the player loaded at $7600; SYS 30211 restores the KERNAL vector, so flight
-# and attract mode leave the SID to the engine and explosion effects.
+# the player loaded at $7600; SYS 30211 restores the KERNAL vector. SYS 27904 then
+# hooks src/sound.s for flight and attract mode: jingles, and an ambience that
+# leaves voice 1 to the engine, explosion and typing click.
+SOUND_START = 0x6D00
+SOUND_PLAYING = SOUND_START + 12
+SOUND_EVENT = SOUND_START + 13
+LEVEL_UP_NOTES = 5
+CRASH_NOTES = 10
+TERRAIN_START = 0x7100
 MUSIC_START = 0x7600
 MUSIC_END = 0x7800
 RNG_START = 0x7800
@@ -68,13 +76,21 @@ RNG_TABLE = 0x7C00
 # callers would jump into empty RAM, and a stale table base would quietly feed
 # the terrain generator constant bytes instead of random ones.
 MODULE_CALLS = {
-    30: f"sys{RNG_START}:sys{MUSIC_START}:gosub1020:sys{MUSIC_START + 3}",
+    20: f"sys{SOUND_START + 3}:clr",
+    30: f"sys{RNG_START}:sys{MUSIC_START}:gosub1020:sys{MUSIC_START + 3}"
+    f":sys{SOUND_START}:gosub990",
     40: f"rb={RNG_TABLE}:",
     1072: f"sl=peek({MUSIC_START + 6})+peek({MUSIC_START + 7})*256",
-    1100: f"sys{RNG_START + 3}",
+    770: f"ifcrthensys{SOUND_START + 9}:gosub1900",
+    982: f"ck=peek({SOUND_PLAYING})",
+    1100: f"iflv>1thensys{SOUND_START + 6}",
+    1103: f"sys{RNG_START + 3}:poke{TERRAIN_START + 3},lv+(lv>255)*(lv-255)"
+    f":sys{TERRAIN_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
+    1110: f"hh=peek({TERRAIN_START + 5}+i):cs=peek({TERRAIN_START + 10}+i)",
 }
 MODULE_ENTRIES = {
-    MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+    SOUND_START, SOUND_START + 3, SOUND_START + 6, SOUND_START + 9,
+    TERRAIN_START, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
 }
 TITLE_D018 = 0x12
 FLIGHT_D018 = 0x12
@@ -446,13 +462,17 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
     if args.music_prg is not None:
         music_addr, music = load_prg(args.music_prg)
         layout["music"] = hexrange(music_addr, len(music))
-        layout["code_growth_ceiling"] = f"${music_addr - 1:04X}"
-        layout["code_headroom_bytes"] = music_addr - 1 - code_end
+        terrain_addr, terrain = load_prg(args.terrain_prg)
+        layout["terrain"] = hexrange(terrain_addr, len(terrain))
+        sound_addr, sound = load_prg(args.sound_prg)
+        layout["sound"] = hexrange(sound_addr, len(sound))
+        layout["code_growth_ceiling"] = f"${sound_addr - 1:04X}"
+        layout["code_headroom_bytes"] = sound_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            music_addr - 1 > original_addr,
-            f"ceiling ${music_addr - 1:04X} (music start - 1), old sprite start "
+            sound_addr - 1 > original_addr,
+            f"ceiling ${sound_addr - 1:04X} (sound start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -460,12 +480,14 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < music_addr
+                code_end < sound_addr == SOUND_START
+                and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
+                and terrain_addr + len(terrain) - 1 < music_addr
                 and music_addr + len(music) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < music ${music_addr:04X} < "
+                f"code end ${code_end:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < music ${music_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, music $7600, rng $7800, sprites $AE7C in ascending order",
+                "code, sound $6D00, terrain $7100, music $7600, rng $7800, sprites $AE7C in ascending order",
             )
     if args.filler is not None:
         start, end, value = args.filler
@@ -536,7 +558,7 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         "static.basic_calls_match_module_addresses",
         not calls_differ and not stray_calls,
         {"differing_lines": calls_differ, "unknown_sys_targets": stray_calls},
-        f"music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
+        f"sound at ${SOUND_START:04X}, terrain at ${TERRAIN_START:04X}, music at ${MUSIC_START:04X}, rng at ${RNG_START:04X}, table at "
         f"${RNG_TABLE:04X}, and no SYS to any other address",
     )
 
@@ -650,8 +672,9 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         970: "lv=1:gosub986:gosub1100:goto840",
         1410: "pokev+1,12:pokev+3,12:pokev+21,12",
         1100: "a$=\"{lgrn}level\"+str$(lv):gosub987",
-        1196: "nexti:gosub986",
-        1144: "if(zz=4andlv>2)or(zz=5andlv>4)thenpw(i)=.:goto1166",
+        1103: "poke28931,lv+(lv>255)*(lv-255)",
+        1110: "pw(i)=.:rf(i)=.:ifhh=.then1160",
+        1160: "next:poke679,45:sys30732:gosub986",
         1153: "pb(i)=pb(i)+50*lv-50",
         1923: "ifal=akorpw(al)=.then",
     }
@@ -1110,7 +1133,7 @@ def status_values(screen: list[str]) -> tuple[int | None, int | None, int | None
 
 
 def expected_pads(level: int) -> int:
-    """Pads offered at a level: line 1144 drops one at level 3 and one at 5."""
+    """Pads offered at a level: src/terrain.s drops one at level 3 and one at 5."""
     return 5 - (level > 2) - (level > 4)
 
 
@@ -1478,7 +1501,20 @@ def check_flight(session: Session, report: Report) -> None:
         "flight.music_irq_uninstalled",
         not installed,
         {"irq_vector": vector},
-        "$0314 restored to the KERNAL handler, so the title tune is silent",
+        "$0314 outside the music player, so the title tune is silent",
+    )
+    report.check(
+        "flight.sound_irq_installed",
+        SOUND_START <= int(vector[1:], 16) < TERRAIN_START,
+        {"irq_vector": vector},
+        f"$0314 inside the sound module ${SOUND_START:04X}-${TERRAIN_START - 1:04X}",
+    )
+    sid = monitor.memory_paused(0xD400, 0xD418)
+    report.check(
+        "flight.ambience_stays_at_its_lowest_level",
+        sid[0x14] >> 4 == 1 and sid[0x0D] >> 4 == 0 and sid[0x18] & 0x10 == 0x10,
+        {"voice3_sr": sid[0x14], "voice2_sr": sid[0x0D], "volume": sid[0x18]},
+        "drone sustain 1 of 15, pings with no sustain, low-pass left on",
     )
     check_registers(session, report, "flight")
     pointers = list(monitor.memory_paused(session.pointer_base, session.pointer_base + 7))
@@ -1511,6 +1547,7 @@ def check_flight(session: Session, report: Report) -> None:
         pointers[FLAG_POINTER_INDEX],
         FLAG_SLOT,
     )
+    finish_position_update(monitor)
     vic = monitor.memory_paused(0xD000, 0xD02F)
     enable = vic[0x15]
     report.check(
@@ -1669,6 +1706,22 @@ def check_flight(session: Session, report: Report) -> None:
             f"{sum(1 for a, b in zip(resident, charset) if a != b)} byte(s) differ",
             f"${charset_addr:04X}-${charset_addr + len(charset) - 1:04X} identical "
             f"to {session.args.title_charset.name}",
+        )
+
+    # The reference model rebuilds the ground from the same random bytes and level.
+    if session.args.title_charset is not None:
+        expected = terrain_model.generate(
+            monitor.memory_paused(RNG_TABLE, RNG_TABLE + 0x3FF),
+            ground_state(session)["level"] or 0,
+            terrain_model.load_lookup(session.args.title_charset),
+        )
+        wrong = terrain_model.differences(expected, codes, bytes(colors))
+        report.check(
+            "flight.ground_matches_reference_model",
+            not wrong,
+            {"different_cells": len(wrong), "sample": wrong[:4]},
+            "every rock, slope, crater, pad and star cell as tools/terrain_model.py "
+            "draws it",
         )
 
     # Pads are the RNG-placed runs of the pad-surface tile (100). Their exact
@@ -1998,6 +2051,14 @@ def check_player_landing(args: argparse.Namespace, report: Report) -> None:
             "rows 8-11 blank once the level message is erased; anything left "
             "there would trigger the landing collision test in mid-air",
         )
+        if "landed" in outcomes:
+            # Line 837 has just parked the lander; the next Y is the first frame.
+            monitor.stop_on_store(0xD001)
+        report.equal(
+            "player.level_up_jingle_over_before_flight",
+            list(monitor.memory_paused(SOUND_PLAYING, SOUND_EVENT)),
+            [0, LEVEL_UP_NOTES],
+        )
     finally:
         session.close()
 
@@ -2298,6 +2359,11 @@ def check_collision_and_explosion(session: Session, report: Report) -> None:
         "never both",
     )
     report.equal("crash.lems_decremented", lems, 3)
+    report.equal(
+        "crash.jingle_played_and_finished",
+        list(monitor.memory_paused(SOUND_PLAYING, SOUND_EVENT)),
+        [0, CRASH_NOTES],
+    )
 
 
 def collision_reference(args: argparse.Namespace, report: Report) -> None:
@@ -2373,6 +2439,18 @@ def parse_args() -> argparse.Namespace:
         help="CPU-side RNG PRG expected at $7800-$7FFF",
     )
     parser.add_argument("--music-prg", type=Path)
+    parser.add_argument(
+        "--sound-prg",
+        type=Path,
+        required=True,
+        help="in-flight sound module PRG expected at $6D00, the code growth ceiling",
+    )
+    parser.add_argument(
+        "--terrain-prg",
+        type=Path,
+        required=True,
+        help="terrain module PRG expected at $7100",
+    )
     parser.add_argument(
         "--title-charset",
         type=Path,

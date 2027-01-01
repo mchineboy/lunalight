@@ -1,9 +1,9 @@
   10 rem save"luna081426",8,1
-  20 clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
-  25 dimpx(5),pw(5),py(5),pb(5),rf(5),ph(5),h(39)
-  30 sys30720:sys30208:gosub1020:sys30211:gosub990
-  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:sn=34272:bc=21504:rb=31744:rz=1
-  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20:tb=36672
+  20 sys27907:clr:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
+  25 dimpx(5),pw(5),py(5),pb(5),rf(5)
+  30 sys30720:sys30208:gosub1020:sys30211:sys27904:gosub990
+  40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:c$="{left} ":poke53280,11:poke53281,0:rb=31744:rz=1
+  50 t1$="{rvon}vel {rvof} ":t2$="{rvon}fuel{rvof} ":t3$="{rvon}horz{rvof} ":ep=250:hp=-20
   60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
@@ -31,7 +31,7 @@
   220 if(jvand16)=.orpeek(653)thenpokev+21,255:q=8:goto240
   230 ifq=.thenm2=m2+.6:pokes+4,128:goto330
   235 q=.:m2=m2+.6:pokev+21,191:pokes+4,128:goto330
-  240 pokes+24,15:pokes+5,128:pokes+6,128:pokes+1,8:pokes,200:pokes+4,129
+  240 pokes+24,31:pokes+5,128:pokes+6,128:pokes+1,8:pokes,200:pokes+4,129
   245 onp-186goto250,260,280,330,330,330,290,270
   250 m2=m2-.6:fe=fe-1:goto330
   260 m2=m2-.6:hm=hm+1:fe=fe-2:goto330
@@ -95,7 +95,7 @@
   754 tp=tp-(fu-fe)
   755 tp=tp+bs
   760 pt=pt+tp:ifpt<1thenpt=.
-  770 ifcrthengosub1900
+  770 ifcrthensys27913:gosub1900
   775 bs=bs-(fu-fe):ifbs>.thena$="{cyn} "+str$(bs)+" bonus":gosub982
   778 a$="{cyn}"+str$(int(tp))+" points":gosub982
   780 ife7thene7=.:a$="{lgrn}fuel tanks full":gosub982
@@ -115,14 +115,14 @@
   960 getz$
   970 ifz$="{f7}"thenpt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
   980 goto960
-  982 print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
+  982 ck=peek(27916):print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
   984 poke679,153:sys30732:ifnfgoto960
   986 print"{home}{down}{down}{down}{down}{down}{down}{down}{down}"bl$;:return
   987 gosub990:print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);a$;:return
-  990 forl=54272to54296:pokel,0:next
-  1000 poke54296,10:poke54277,64:poke54273,17:poke54272,37:poke54276,17
-  1010 poke679,1:sys30732:poke54276,16:return
+  990 ifckthenpoke679,4:sys30732:return
+  1000 poke54277,80:poke54278,0:poke54273,17:poke54272,37:poke54276,17
+  1010 poke679,1:sys30732:poke54276,16:poke679,3:sys30732:return
   1020 am=.:poke53269,.:poke53264,.:poke53271,.:poke53278,.:poke53279,.:poke53272,18:print"{clr}":poke53280,11:poke53281,0
   1025 poke34808,187:poke34809,246:poke34810,253:poke34811,254:poke34812,243:poke34813,245:poke34814,195:poke34815,244
   1026 poke53248,124:poke53249,104:poke53250,124:poke53251,104:poke53252,44:poke53253,48:poke53254,44:poke53255,48
@@ -152,68 +152,13 @@
   1095 poke53262,tm:poke53249,ty:poke53251,ty:poke53261,ty
   1096 iftw>1thenpoke53269,255:poke33836,249:poke34026,249:poke34184,249:poke34247,248:return
   1097 poke53269,191:poke33836,248:poke34026,248:poke34184,248:poke34247,249:return
-  1100 print"{clr}":pokev+21,0:sys30723:ri=.:a$="{lgrn}level"+str$(lv):gosub987
-  1101 fori=1to26:gosub900:c=int(rv*33/256):gosub900:pk=33792+c+40*(rvand7)
-  1102 pokepk,248-2*(rv>223):pokepk+bc,peek(tb+56+(rvand24)/8):next
-  1103 hh=3:sg=.
-  1110 forc=0to39:ifsg>0then1122
-  1115 gosub900:tg=1+int(rv*12/256):gosub900:sg=3+int(rv*5/256)
-  1120 iftg=hhthentg=13-hh
-  1122 ds=sgn(tg-hh):gosub900:ifrv<64thends=ds*2
-  1125 hh=hh+ds:ifhh<1thenhh=1
-  1130 ifhh>12thenhh=12
-  1132 h(c)=hh:sg=sg-1:next
-  1133 forc=0to39:gosub900:ifrv<36+lv*16thenh(c)=h(c)+(rvand2)-1
-  1134 ifh(c)<2thenh(c)=2
-  1135 ifh(c)>12thenh(c)=12
-  1136 next:px(1)=1:px(2)=9:px(3)=17:px(4)=25:px(5)=33
-  1137 gosub900:ro=int(rv*5/256):fz=.
-  1140 fori=1to5:gosub900:cs=px(i)+int(rv*3/256)
-  1142 pw(i)=4:ce=cs+pw(i)-1:rf(i)=.
-  1143 zz=i+ro:ifzz>5thenzz=zz-5
-  1144 if(zz=4andlv>2)or(zz=5andlv>4)thenpw(i)=.:goto1166
-  1145 ifzz=1orzz=3thengosub900:hh=9+int(rv*4/256):goto1151
-  1147 ifzz=2orzz=5thengosub900:hh=3+(rvand1):goto1151
-  1150 gosub900:hh=5+int(rv*4/256)
-  1151 pb(i)=600:ifhh>8thenpb(i)=800
+  1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
+  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:ri=peek(28932)+256*peek(28933):fz=.
+  1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160
+  1142 pw(i)=4:pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
-  1153 pb(i)=pb(i)+50*lv-50:ph(i)=hh:forc=cstoce:h(c)=hh:next
-  1155 ford=1to2:ifcs-d>=.thenifhh>8thenh(cs-d)=hh-d
-  1157 ifce+d<40thenifhh>8thenh(ce+d)=hh-d
-  1160 ifcs-d>=.thenifhh<4thenh(cs-d)=hh+d*2
-  1162 ifce+d<40thenifhh<4thenh(ce+d)=hh+d*2
-  1163 ifcs-d>=.thenifhh>=4andhh<=8thenh(cs-d)=hh+int(d/2)
-  1164 ifce+d<40thenifhh>=4andhh<=8thenh(ce+d)=hh+int(d/2)
-  1165 nextd:py(i)=242-hh*8:px(i)=24+cs*8
-  1166 nexti
-  1167 fori=1to5:ifpw(i)=.then1169
-  1168 forc=0to3:h((px(i)-24)/8+c)=ph(i)-1:nextc
-  1169 nexti
-  1170 forc=1to38:ht=h(c-1):ifh(c+1)>htthenht=h(c+1)
-  1172 ifh(c)>htthenh(c)=ht
-  1173 next
-  1174 poke214,11:print:print"{rvof}{gry1}";:fori=1to12:printbl$;:next
-  1175 gb=peek(tb+4)-4:rp=rb+ri:ht=h(0):hl=ht:forc=0to39:hr=ht:ifc<39thenhr=h(c+1)
-  1176 pk=sn+(13-ht)*40+c:pc=pk:sg=.:ifhl>=htthenifhr>=htthen1181
-  1177 ifhl<htthensg=1-(hl<ht-1)
-  1178 ifhr<htthenifsg>.thensg=5
-  1179 ifhr<htthenifsg=.thensg=3-(hr<ht-1)
-  1180 pokepk,peek(tb+40+sg):pokepk+bc,peek(tb+48+sg):goto1182
-  1181 pokepk,peek(tb+(peek(rp)and3)):pokepk+bc,15:rp=rp+1
-  1182 hl=ht:ht=ht-1:d=ht:ifd>3thend=3
-  1183 fori=1tod:pc=pc+40:pokepc,gb+i*4+(peek(rp)and3):pokepc+bc,12:rp=rp+1:next
-  1184 ifht<4then1188
-  1185 d=ht:ifd>7thend=7
-  1186 fori=4tod:pc=pc+40:pokepc,gb+i*4+(peek(rp)and3):rp=rp+1:next
-  1187 ifht>7thenfori=8toht:pc=pc+40:pokepc,gb+28+(peek(rp)and3):rp=rp+1:next
-  1188 rv=peek(rp):rp=rp+1:ifrv<48thend=1+int(rv/16):ifd<=htthenpokepk+d*40,251
-  1189 ifsg=2orsg=4thenpokepk+40,peek(tb+40+sg)+1:pokepk+40+bc,peek(tb+48+sg)
-  1190 ht=hr:nextc:ri=rp-rb
-  1191 fori=1to5:ifpw(i)=.then1196
-  1192 cs=int((px(i)-24)/8):ce=cs+pw(i)-1:ln=13-ph(i):pk=sn+ln*40
-  1194 forc=cstoce:pokepk+c,100:pokepk+c+bc,5:pokepk+c+40,230:pokepk+c+40+bc,12:nextc
-  1195 pokepk+cs+bc,7:pokepk+ce+bc,7:pokepk+cs+40,229:pokepk+ce+40,231
-  1196 nexti:gosub986
+  1153 pb(i)=pb(i)+50*lv-50:py(i)=242-hh*8:px(i)=24+cs*8
+  1160 next:poke679,45:sys30732:gosub986
   1197 fx=px(rz)-3:fm=.:iffx>255thenfm=48:fx=fx-256
   1198 fh=67+fm:fy=py(rz)-5:gosub1210
   1200 poke56295,14:poke34791,160:print"{home}":return
@@ -226,7 +171,7 @@
   1270 getz$
   1280 ifz$="{f1}"thenpoke33792,160:poke55296,0:goto200
   1290 ifz$="{f7}"then20
-  1300 ifz$="{home}"thenprintrv$;:stop
+  1300 ifz$="{home}"thensys27907:printrv$;:stop
   1310 goto1270
  1320 pokes+4,128:forss=1to4:pokev+42+ss,7:next:pp=int(pp):pr=pp+12:pl=pp-12:cr=1
  1325 pokepn+4,203:pokepn+5,213:pokepn+6,223:pokepn+7,233
@@ -238,7 +183,7 @@
  1370 pokev+16,xb:pokev+14,pl:pokev+13,po+10:pokev+8,pl:pokev+11,po-10:pokev+21,252
   1380 pokev+28,240:pokev+37,11:pokev+38,2:pokev+39,0:pokev+40,0
   1390 forex=203to212:pokepn+4,ex:pokepn+5,ex+10:pokepn+6,ex+20:pokepn+7,ex+30
-  1400 pokes+24,212-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
+  1400 pokes+24,228-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
   1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+3,12:pokev+21,12
   1420 goto710
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";

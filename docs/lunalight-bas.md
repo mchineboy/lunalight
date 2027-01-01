@@ -56,9 +56,9 @@ score. Any key or joystick input during the demo returns to the cold-start title
 | Lines | What happens | Why it matters |
 | --- | --- | --- |
 | 10 | A historical `REM SAVE` command. | It is a comment; `REM` consumes the rest of the line. |
-| 20 | `CLR` clears variables; bank 2, screen `$8400`, and `$D018=$14` are selected. `rv$` and `bl$` are created. | This is also the re-entry point for `GOTO 20` from attract mode, game over and the `F7` pause exit, so everything the title needs must be (re)established here. `MEMSIZ` is deliberately **not** touched: see line 40 and the `$8800` note in the title section. `rv$` is a debug label; `bl$` is 40 spaces for erasing a message row. |
+| 20 | Stop the in-flight sound (`SYS 27907`) so the title music can take the interrupt. `CLR` clears variables; bank 2, screen `$8400`, and `$D018=$14` are selected. `rv$` and `bl$` are created. | This is also the re-entry point for `GOTO 20` from attract mode, game over and the `F7` pause exit, so everything the title needs must be (re)established here. `MEMSIZ` is deliberately **not** touched: see line 40 and the `$8800` note in the title section. `rv$` is a debug label; `bl$` is 40 spaces for erasing a message row. |
 | 25 | Dimension the six pad arrays and the 40-cell terrain-height array. | `DIM` reserves indexed storage before play begins. |
-| 30 | Call RNG `collect`, install title music, call the title routine, then uninstall and clear the SID. | The order is load-bearing: the entropy collector uses SID voice 3, which the music IRQ would otherwise overwrite. |
+| 30 | Call RNG `collect`, install title music, call the title routine, then uninstall it, clear the SID and start the in-flight sound (`SYS 27904`). | The order is load-bearing: the entropy collector uses SID voice 3, which the music IRQ would otherwise overwrite. |
 
 `$D018=$14` selects screen `$8400` and the character ROM image at `$9000`. It is
 only a boot value: the title and flight both switch to the RAM set with `$12`.
@@ -70,8 +70,8 @@ not work.
 
 | Lines | What happens |
 | --- | --- |
-| 40 | Assert `MEMSIZ=$A000`, disable title sprites, assert `$D018=$12`, clear the screen, and cache VIC (`v`), SID (`s`), screen (`sn`), colour RAM (`bc`), and RNG-table (`rb`) addresses. |
-| 50 | Define the HUD label strings, initial spawn position/momentum (`ep`/`hp`), and the terrain lookup-table base `tb` (`$8F40`). |
+| 40 | Assert `MEMSIZ=$A000`, disable title sprites, assert `$D018=$12`, clear the screen, and cache VIC (`v`), SID (`s`), and RNG-table (`rb`) addresses. |
+| 50 | Define the HUD label strings, and initial spawn position/momentum (`ep`/`hp`). |
 | 60 | Set sprite-pointer base `pn=$87F8`, fuel, lives, next spawn speed, and command-module X; build terrain with `GOSUB 1100`. Attract mode also picks its first target. |
 | 70–80 | Give sprites 2 and 3 the Earth shapes (253 and 254), colours, and shared position `(60,60)`. Sprite 3 is the blue disc; sprite 2 supplies white detail. |
 | 90 | Start a round: `po` is lander Y, `pp` is lander X, and `hm` is horizontal momentum. |
@@ -106,7 +106,7 @@ uses it to choose the matching thrust equation.
 | --- | --- |
 | 220 | Fire button or Shift: enable all eight sprites (`$D015=255`), remember that thrust is active in `q`, and configure the engine. |
 | 230–235 | Coast: add gravity (`m2=m2+.6`), silence the engine voice, and disable only sprite 6 exhaust (`$D015=191`). |
-| 240 | Program SID voice 1 as the engine sound. |
+| 240 | Program SID voice 1 as the engine sound. Volume is written as 31, not 15: bit 4 keeps the low-pass filter on for the ambience. |
 | 245–290 | Dispatch on attitude. Upright thrust subtracts `.6` from vertical momentum and costs one fuel; angled attitudes also alter `hm` and cost two or three fuel. |
 
 These float equations are the original landing feel. Do not change the `.6`,
@@ -165,7 +165,7 @@ when a displayed number gets shorter.
 | 730 | Silence the engine and wait 26 jiffies before calculating results. |
 | 740 | A landing within three pixels of the pad centre earns a two-thirds pad-value bonus. |
 | 752–760 | Apply vertical-speed, horizontal-speed, and fuel penalties; add the bonus; add the turn total to session score. These lines are byte-identical to the bank-0 control source. |
-| 770–780 | Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
+| 770–780 | Start the crash jingle after a crash (`SYS 27913`). Show exactly one crash post-mortem when needed, then bonus, points, and refuel messages. |
 | 785–795 | Handle game over. Normal play may update `hs`; attract mode cannot. An attract game-over goes back to line 20. |
 | 829–831 | After a landing (`lz` set), raise `lv`, build new ground with `GOSUB 1100`, and restore the flag/module sprites and status bar. A crash skips this and retries the same ground. |
 | 835 | In attract mode, choose the next demo target. |
@@ -185,9 +185,9 @@ next round with garbage shapes.
 | --- | --- |
 | 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
 | 960–980 | Wait for `F7` after game over; reset game counters, clear the old message, return to level 1, rebuild terrain, and continue. |
-| 982–986 | Centre a message on row 8, type one character at a time with SID clicks, wait 153 jiffies, then erase its full 40-column row. |
-| 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1196 erases it. |
-| 990–1010 | Clear SID registers, make the short click, wait one jiffy, and release the gate. |
+| 982–986 | Centre a message on row 8, type one character at a time with SID clicks (silently while a jingle plays: `ck`), wait 153 jiffies, then erase its full 40-column row. |
+| 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1160 erases it. |
+| 990–1010 | Make the short click on voice 1 only, then wait, 4 jiffies in all. When `ck` is set, just wait. |
 
 All waits use the RNG module's `wait` entry: `POKE 679,n:SYS 30732`. This waits
 for KERNAL jiffies rather than burning CPU cycles in an empty `FOR` loop.
@@ -220,17 +220,11 @@ damage there would also damage the collision surface.
 
 | Lines | What happens |
 | --- | --- |
-| 1100 | Clear the display, hide title sprites, refill the RNG table, reset the random index, and show the level message. |
-| 1101–1102 | Scatter 26 stars over columns 0–32 of rows 0–7. Those rows are above the lander at Y 120, where line 630 starts honouring collisions, so stars can never cause a crash. |
-| 1103–1136 | Generate 40 terrain heights. It chooses short random target runs, moves toward them, then applies a small noise pass while clamping every height to 2–12. The noise gets more frequent with each level. |
-| 1136–1165 | Define five pad bands, choose a shifted ordering of height classes, choose each four-character-wide pad, and store both display and sprite-space geometry. Exactly one low pad becomes the refuel pad. |
-| 1144, 1167, 1191 | Drop one pad from level 3 and a second from level 5. A dropped pad has `pw(i)=0`, which every pad loop skips. |
-| 1168 | Lower the four height cells under each pad by one, so neighbouring slopes run down to the pad surface, which is the bottom pixel row of the cell above. |
-| 1170–1173 | Trim any column taller than both neighbours down to the taller one. This removes one-cell chimneys. |
-| 1174 | Print rows 12–23 as dark grey spaces. This sets the colour of all deep rock at once, so line 1186 only has to write glyphs. |
-| 1175–1179 | Classify each column's crest in `sg`: 0 level, 1/2 rising right (45 degrees / steep), 3/4 falling right, 5 peak. |
-| 1180–1190 | Paint the column: crest from the lookup table at `tb`, then rock to the bottom row. Rock glyphs are numbered 4 to a depth, so line 1175 reads the first code into `gb` and the loops compute the rest. `rp` runs through the RNG table directly and hands its position back to `ri` afterwards. About 1 column in 5 gets a crater in its first 3 rock cells. The lower half of a steep slope goes on last. |
-| 1192–1196 | Paint each pad surface green with yellow end caps, and a truss (229–231) in the row beneath. |
+| 1100 | Clear the display, hide title sprites, show the level message and, above level 1, start the level-up jingle (`SYS 27910`). |
+| 1103 | Refill the RNG table. Give the level to the terrain module (capped at 255), draw the ground with `SYS 28928`, and move `ri` past the random bytes it used. |
+| 1110 | Read each pad's height and leftmost column back from the module. Height 0 means this level drops the pad: `pw(i)` stays 0, and every pad loop skips it. |
+| 1142–1153 | Set each pad's width, points and sprite-space position. The first low pad becomes the refuel pad. |
+| 1160 | Hold the level message for 45 jiffies, then erase it. |
 | 1197–1200 | Compute the flag position and high-X masks, install the flag/module sprites, and restore the normal cursor tile. Line 1197 computes `fx`/`fm` and line 1198 computes `fh`/`fy` before `GOSUB 1210`; both tails must stay **unconditional**. Folding them into the `IF fx>255` clause makes 1197 fall through into 1198's `GOSUB 1197` and recurse without bound, which presents as a hang plus spreading RAM corruption right after the terrain is drawn. Line 840 re-enters here at 1197. |
 
 The pad width is always four glyphs, or 32 pixels. Because the LEM is 24 pixels
@@ -305,6 +299,8 @@ addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
+| [`src/sound.s`](../src/sound.s) | `$6D00-$7012` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
+| [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
 | [`src/music.s`](../src/music.s) | `$7600-$77EB` | 30208 install; 30211 uninstall | Three-voice IRQ title music. `$7606/$7607` publishes the title song's length in jiffies. |
 | [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
 
@@ -337,5 +333,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | --- | --- |
 | [README.md](../README.md) | Controls, build commands, packaging, and memory map. |
 | [feature-layering.md](feature-layering.md) | Capacity measurements, verification evidence, and design constraints. |
+| [src/sound.s](../src/sound.s) | Jingles, ambience and the constants that set how loud the ambience is. |
+| [src/terrain.s](../src/terrain.s) | Terrain generator and painter: height walk, pad placement, slopes, shading and craters. |
 | [src/music.s](../src/music.s) | Title music implementation and tempo constants. |
 | [src/rng.s](../src/rng.s) | Entropy collector, PRNG table, and jiffy wait implementation. |
