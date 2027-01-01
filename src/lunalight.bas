@@ -64,6 +64,7 @@
   641 ifhm<-2goto1320
   642 ifp<>187goto1320
   644 ifint(m2)>5goto1320
+  645 gosub1330
   649 pf=int(pp)+12:ife2thenpf=pf+256
   650 lz=.:fori=1to5
   660 ifpf<px(i)orpf>=px(i)+pw(i)*8then690
@@ -155,7 +156,10 @@
   1300 ifz$="{home}"thensys27907:printrv$;:stop
   1310 goto1270
   1319 rem crash: 27918 is the sound, 24320 the picture; it parks the lander
-  1320 cr=1:sys27918:sys24320:goto710
+  1320 cr=1:gosub1330:sys27918:sys24320:goto710
+ 1329 rem line 535 runs a pass late: charge the last pass here, before scoring
+ 1330 fe=fe-peek(26737):poke26737,.:iffe<1thenfe=.
+ 1331 return
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";
   1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(11);"lv";lv;tab(17);"score";pt;:printtab(32);nm;"lems";
   1515 ifamthenprint"{home}{rvon}{lblu} attract "

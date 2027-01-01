@@ -244,8 +244,8 @@ CPU-side load image, single `,8,1` load:
 
 | Range | Contents |
 | --- | --- |
-| `$0801`–`$331C` | Blitz machine code (11,038-byte PRG; 11,036 loaded code bytes) |
-| `$331D`–`$57FF` | Free: BASIC/Blitz variables and arrays grow up from here; 9,443 bytes of headroom to the landing scene. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 7,907-byte filler |
+| `$0801`–`$3336` | Blitz machine code (11,064-byte PRG; 11,062 loaded code bytes) |
+| `$3337`–`$57FF` | Free: BASIC/Blitz variables and arrays grow up from here; 9,417 bytes of headroom to the landing scene. The capacity proof reserves 1,536 of these bytes at runtime and verifies the remaining 7,881-byte filler |
 | `$5800`–`$5EF3` | Landing scene; its shapes are at `$7718`–`$77FF` |
 | `$5F00`–`$61BA` | Crash explosion player |
 | `$6200`–`$64D0` | Game-over music |

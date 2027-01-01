@@ -250,6 +250,7 @@ because they are terrain greys.
 | --- | --- |
 | 1270–1310 | Pause loop. `F1` resumes; `F7` cold-restarts at line 20; `HOME` prints `rv$` and stops for debugging. |
 | 1320 | Crash presentation. `SYS 27918` starts the sound and `SYS 24320` plays the picture, which returns about a second later with the lander parked and every other sprite as it was. |
+| 1330-1331 | Charge the extra fuel of the last pass, which line 535 would only have taken on the next one. Called once when a flight ends: by 645 for a touchdown, before the refuel test and the score, and by 1320 for a crash. |
 | 1500–1520 | Draw the bottom status line: high score, level, score, and LEM count. Attract mode adds `ATTRACT` at home. |
 
 ## Landing dust (1700–1705)

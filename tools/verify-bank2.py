@@ -124,12 +124,14 @@ MODULE_CALLS = {
     830: f"sys{EVA_START + 3}:iflz=.then833",
     135: f"poke{STRESS},df:poke{BURNED},.:",
     535: f"fe=fe-peek({BURNED}):iffe<1thenfe=.",
+    645: "gosub1330",
+    1330: f"fe=fe-peek({BURNED}):poke{BURNED},.:iffe<1thenfe=.",
     1805: f"sys{SOUND_START + 9}",
     960: f"sys{EVA_START + 3}:sys{SOUND_START + 3}:sys{DIRGE_START}",
     965: f"peek({DIRGE_PLAYING})",
     967: f"sys{DIRGE_START + 3}",
     970: f"sys{SOUND_START}",
-    1320: f"cr=1:sys{SOUND_START + 14}:sys{BOOM_START}:goto710",
+    1320: f"cr=1:gosub1330:sys{SOUND_START + 14}:sys{BOOM_START}:goto710",
     30: f"sys{RNG_START}:sys{TITLE_START}:sys{MUSIC_START}"
     f":gosub1020:sys{TITLE_START + 6}:sys{MUSIC_START + 3}"
     f":sys{SOUND_START}:gosub990",
@@ -2894,6 +2896,38 @@ def fly_into_cavern(
         monitor.set_joyport(1, 0x1F)
 
 
+def crash_with_engine_on(session: Session) -> dict[str, Any]:
+    """Hit the ground with the engine running; return the tank before and after.
+
+    Line 535 charges a pass for the one before it, so the pass that ends the flight is
+    only paid for if line 1330 does it. The next round shows what was left.
+    """
+    monitor = session.monitor
+    assert monitor is not None
+    last = {"y": 0, "fuel": 0, "fall": 0, "thrust": False}
+    try:
+        for passes in range(1, 600):
+            monitor.stop_on_store(DIALS_START + 8)
+            vic = monitor.memory_paused(0xD000, 0xD015)
+            values = monitor.memory_paused(DIALS_START + 6, DIALS_START + 9)
+            fuel = values[2] + 256 * values[3]
+            if last["thrust"] and vic[1] < last["y"] - 60:
+                used = CAVERN_STRESS * (20 + abs(last["fall"])) / 1024
+                # Fire is still held, so the new round's first pass has used 1 as well.
+                fuel += vic[0x15] == THRUST_ENABLE
+                return {**last, "fuel_next_round": fuel, "last_pass_burn": round(used, 1)}
+            if passes == 1:
+                monitor.set_memory(STRESS, bytes((CAVERN_STRESS,)))
+            last = {
+                "y": vic[1], "fuel": fuel, "fall": values[0] - 128,
+                "thrust": vic[0x15] == THRUST_ENABLE,
+            }
+            monitor.set_joyport(1, 0x0F if 130 < vic[1] else 0x1F)
+        raise TimeoutError("the lander never crashed")
+    finally:
+        monitor.set_joyport(1, 0x1F)
+
+
 def check_difficulty(args: argparse.Namespace, report: Report) -> None:
     """Give a new game the ground and the fuel burn of a late level, and fly it."""
     session = Session(
@@ -2959,7 +2993,12 @@ def check_difficulty(args: argparse.Namespace, report: Report) -> None:
             and len(seen["tones"]) == 2
             and len(seen["tints"]) == 2
             and seen["alarm_after"] == 0,
-            {key: seen[key] for key in ("alarm", "tones", "tints", "alarm_after")},
+            {
+                "alarm": seen["alarm"],
+                "tones": sorted(seen["tones"]),
+                "tints": sorted(seen["tints"]),
+                "alarm_after": seen["alarm_after"],
+            },
             "two tones and a flashing reading while the tank is low, then silence",
         )
         if down:
@@ -2971,6 +3010,14 @@ def check_difficulty(args: argparse.Namespace, report: Report) -> None:
                 and min(scene["flag_pixels"].values()) >= 8,
                 {key: scene[key] for key in ("states", "flag_pixels", "lander")},
                 "the astronaut climbs down and plants the flag outside the cavern",
+            )
+            tank = crash_with_engine_on(session)
+            report.check(
+                "difficulty.last_pass_is_charged",
+                tank["last_pass_burn"] > 2
+                and abs(tank["fuel"] - tank["fuel_next_round"] - tank["last_pass_burn"]) <= 1,
+                tank,
+                "the next round starts with the tank less what the last pass burned",
             )
     finally:
         session.close()

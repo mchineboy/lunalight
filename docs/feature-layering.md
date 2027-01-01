@@ -44,7 +44,7 @@ altered.
 | Game-over music and return to the title | 11,126-byte PRG | `$0801-$3374` | `$61FF` | 11,915 bytes |
 | New explosion | 10,773-byte PRG | `$0801-$3213` | `$5EFF` | 11,500 bytes |
 | Landing scene and the one-leg rule | 10,926-byte PRG | `$0801-$32AC` | `$57FF` | 9,555 bytes |
-| Difficulty, caverns and the alarm | 11,038-byte PRG | `$0801-$331C` | `$57FF` | 9,443 bytes |
+| Difficulty, caverns and the alarm | 11,064-byte PRG | `$0801-$3336` | `$57FF` | 9,417 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -67,7 +67,7 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **9,443 bytes** before the landing scene.
+  retains **9,417 bytes** before the landing scene.
 - The current code would overrun the old bank-0 sprite start by **1,185 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
@@ -980,7 +980,7 @@ The demo avoids the covered pad.
 links `src/rng.s` alone and is byte-identical. MOSpeed ran out of room and now compiles with
 `/xfloatopt=false`, which saves 1.1 KB and makes its arithmetic slower.
 
-162 canonical and 165 capacity checks pass, with the motion oracle 6 of 6 on both.
+163 canonical and 166 capacity checks pass, with the motion oracle 6 of 6 on both.
 
 ## Bank-2 layout and register findings
 
