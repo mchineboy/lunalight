@@ -17,6 +17,8 @@ LOOKUP_OFFSET = 0x0740  # the painter's table inside the $8800 character page
 PAD_SURFACE = 100
 PAD_TRUSS = (229, 230, 230, 231)
 CRATER = 251
+CREST, LIT, SHADED, UNDERSIDE = 220, 222, 225, 252
+FIRST_CAVERN = 6  # level; every second level until 10, then all of them
 
 
 @dataclass
@@ -28,6 +30,8 @@ class Terrain:
     heights: list[int] = field(default_factory=list)
     pads: list[tuple[int, int]] = field(default_factory=list)  # (height, column)
     used: int = 0
+    roof: int = 0  # lower row of the cavern's roof, 0 without a cavern
+    mouth: tuple[int, int] = (0, 0)  # columns from the pad outwards, direction
 
 
 def load_lookup(charset_prg: Path) -> bytes:
@@ -150,7 +154,62 @@ def generate(table: bytes, level: int, lookup: bytes) -> Terrain:
         for index in range(4):
             result.cells[top + index] = (PAD_SURFACE, 7 if index in (0, 3) else 5)
             result.cells[top + COLUMNS + index] = (PAD_TRUSS[index], 12)
+    add_cavern(result, level, lookup)
     return result
+
+
+def add_cavern(result: Terrain, level: int, lookup: bytes) -> None:
+    """Roof over the low pad, as src/cavern.s does it after the painter."""
+    if level < FIRST_CAVERN or (level < 10 and level % 2):
+        return
+    low = [index for index, (height, _) in enumerate(result.pads) if 0 < height < 5]
+    if not low:
+        return
+    index = low[-1]
+    height, first = result.pads[index]
+    cells, heights = result.cells, result.heights
+    floor = BASE_ROW - height
+    roof = result.roof = floor - (5 if level >= 18 else 6)
+    cover = 3 if level >= 14 else 2
+
+    left = first - (result.pads[index - 1][1] + 4 if index else 0)
+    right = (result.pads[index + 1][1] if index < 4 else COLUMNS) - first - 4
+    if right > left:
+        step, room, edge, wall = 1, right, first + 4, first - 1
+    else:
+        step, room, edge, wall = -1, left, first - 1, first + 4
+    result.mouth = (room, step)
+    for column in range(edge, edge + step * room, step):
+        top = BASE_ROW - heights[column]
+        if top > floor:
+            continue
+        for row in range(top, floor + 1):
+            cell = row * COLUMNS + column
+            cells[cell] = (32, cells[cell][1])
+        cells[(floor + 1) * COLUMNS + column] = (CREST, lookup[32])
+    for column in (wall, wall - step):
+        if not 0 <= column < COLUMNS or any(
+            0 <= column - pad < 4 for _, pad in result.pads
+        ):
+            break
+        top = BASE_ROW - heights[column]
+        if top < roof - 1:
+            continue
+        cells[(roof - 1) * COLUMNS + column] = (CREST, lookup[32])
+        for row in range(roof, max(top, roof) + 1):
+            cells[row * COLUMNS + column] = (
+                lookup[4 + ((column ^ row) & 3)],
+                lookup[33],
+            )
+    for distance in range(1, cover + 1):
+        column = wall + step * distance
+        tip = distance == cover
+        upper, lower = CREST, UNDERSIDE
+        if tip:
+            upper = SHADED if step > 0 else LIT
+            lower = UNDERSIDE + (2 if step > 0 else 1)
+        cells[(roof - 1) * COLUMNS + column] = (upper, lookup[32])
+        cells[roof * COLUMNS + column] = (lower, lookup[33])
 
 
 def differences(

@@ -19,6 +19,9 @@
 
 .setcpu "6502"
 
+.import burn
+.export vel, fuel, magnitude, value
+
 .segment "LOADADDR"
     .word entry
 
@@ -27,6 +30,7 @@ COLOURS = $D800
 GLYPHS  = $8A00                ; screen code 64
 TIMER   = $DD04                ; CIA 2 timer A
 TIMER_CONTROL = $DD0E
+ALARM_TONE = $7581             ; src/cavern.s
 PTR     = $FB                  ; free of BASIC and the KERNAL, as in rng.s
 
 FIRST_CODE = 64
@@ -46,7 +50,7 @@ BLUE   = 14
 
 ; Two of these make one update; the timer cannot count the whole of it. Measured so
 ; that a flight loop takes as long as it did when BASIC printed the readings.
-half_cycles = 35700
+half_cycles = 35300
 
 .segment "CODE"
 
@@ -89,6 +93,7 @@ cell:
 
 update:
     jsr start_timer
+    jsr burn                    ; src/fuel.s
 
 ; Fall speed: 0-6 one position each, then two to a position. Green is a speed
 ; that a landing survives.
@@ -184,8 +189,13 @@ horz_aim:
     bne over_255
     lda value
     cmp #100
-    bcc fuel_tint
+    bcc flash
     ldy #YELLOW
+flash:
+    lda ALARM_TONE              ; the reading flashes with the alarm
+    and #$10
+    bne fuel_tint
+    ldy #WHITE
     bne fuel_tint
 over_255:
     ldy #GREEN

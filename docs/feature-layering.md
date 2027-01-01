@@ -42,6 +42,9 @@ altered.
 | Dashboard dials | 11,832-byte PRG | `$0801-$3636` | `$64FF` | 11,977 bytes |
 | Painted title screen | 11,006-byte PRG | `$0801-$32FC` | `$64FF` | 12,803 bytes |
 | Game-over music and return to the title | 11,126-byte PRG | `$0801-$3374` | `$61FF` | 11,915 bytes |
+| New explosion | 10,773-byte PRG | `$0801-$3213` | `$5EFF` | 11,500 bytes |
+| Landing scene and the one-leg rule | 10,926-byte PRG | `$0801-$32AC` | `$57FF` | 9,555 bytes |
+| Difficulty, caverns and the alarm | 11,064-byte PRG | `$0801-$3336` | `$57FF` | 9,417 bytes |
 
 The last three rows were measured in this promotion run (`make blitz-bank0` and
 `make blitz` from a clean `build/`, plus `tools/bank2-capacity.py`). The first and
@@ -64,8 +67,8 @@ Derived from those measurements:
 - The relocation raised the reachable ceiling from `$2E7B` to `$41FF`, a
   **4,996-byte** headroom gain. At the original promotion point, **3,416 bytes**
   remained free above the 11,433-byte code image; the current build
-  retains **11,915 bytes** before the dirge module.
-- The current code would overrun the old bank-0 sprite start by **1,273 bytes**;
+  retains **9,417 bytes** before the landing scene.
+- The current code would overrun the old bank-0 sprite start by **1,185 bytes**;
   the bank-2 relocation remains what makes the full feature set possible.
 - The integrated candidate measured during the bank-0 era was 12,316 bytes ending
   `$381A`. The promoted integrated build is **883 bytes smaller**, and the
@@ -869,6 +872,116 @@ Pinned by `game_over.*`, which loses every lander twice in a player's game.
 package is untouched. The title and the dirge were also loaded on a Commodore 64 Ultimate, where
 the title ran correctly. The dirge has been measured from VICE recordings only, not on the machine.
 
+## New explosion
+
+The owner asked to keep the size of the explosion and fix its flashing and artifacts, with a
+two-voice "ka-boom". Filming a crash frame by frame showed five faults in the old one:
+
+- The last of its ten frames was a full fireball, shown after the debris had thinned out.
+- For two frames, pieces of it appeared on top of the flag in plain yellow. Line 1325 changed the
+  shapes before lines 1340-1380 moved the sprites and set their mode.
+- The flag and the command module vanished for the whole second, as it borrowed their sprites.
+- BASIC changed the four quarters one by one, so one of them was often a frame late.
+- Most frames were thin dashes around a small red core.
+
+**Picture.** `tools/make-explosion.py` paints 12 frames, and `src/boom.s` gives each its own three
+colours. The shapes sit at `$A000-$ADFF`, in RAM under the BASIC ROM: only the VIC sees them. The
+original shapes are untouched, and the bank-0 fallback still shows them. The file did not grow,
+because it already spanned that gap.
+
+**Sprites.** The quarters use the lander's own sprites 0, 1 and 6, plus 7. Sprite 7 is also the
+command module, so it changes places twice a frame, below the module and below the screen. The
+Earth's sprites 2 and 3 do the same, and carry a landing leg and a chunk of cabin that fly clear
+of the blast. Everything else changes below the screen. A piece cannot rise above line 109, so after
+a crash on the highest peaks the two slide along that line for a while.
+
+**Sound.** `SYS 27918` plays a few frames of bright noise and pulse, a short gap, then the boom: noise
+on voice 1, and on voice 2 a pulse that falls from just under 100 Hz, both through a closing filter. In
+VICE recordings on both SID models the strongest band of the boom is 60-120 Hz. Its first half
+second is about 10 dB louder than the old sound, which was voice 1 alone. It ends before the crash jingle.
+
+Line 715 skips line 720 after a crash. That line switches all but four sprites off for a moment, which
+blinked the flag and the module for one frame. Landing still uses it.
+
+Filmed on PAL and NTSC, and at the left edge, the right edge, across X 256, and the highest and
+lowest crash: the scenery never changed. Pinned by `crash.explosion_*`, `crash.scenery_stays_on_screen`
+and `crash.lander_parked_after_explosion`.
+
+145 canonical and 148 capacity checks pass, with the motion oracle 6 of 6 on both. A demo crash was also
+followed on a C64 Ultimate: all 12 frames appeared in order, with the quarters in step.
+
+## Landing scene and the one-leg rule
+
+**Scene.** After a landing an astronaut climbs down, hops to a level spot, plants a world flag and salutes.
+`src/eva.s` runs it from the interrupt while BASIC types the score, so a round takes no longer than
+before. The flag stands within about two and a half seconds on any ground.
+
+Only sprite 6 is free after a landing. It carries the suit and the pole; the visor and the cloth are
+sprites 2 and 3, the Earth, which change places below line 84 and below the screen. The shapes are
+copied into the spare slots 184, 185 and 252.
+
+The module reads the ground from the screen and the glyphs, pixel by pixel. It weighs one to five hops
+to each side by the climb, by how level the spot is and by distance, and keeps clear of the screen's
+edges and the refuelling flag.
+
+**One leg.** Line 660 only asks for the lander's centre to be over the pad, so it accepted a landing
+with a foot in the air. The owner chose to keep that landing and make it worthless. If a whole foot
+missed the pad, line 702 sets `sk`, and lines 1805-1810 take a lander and repeat the level. There are no
+points, bonus or fuel. The limit is 6.5 pixels from the pad's middle, and
+`landing.one_leg_limit_matches_the_feet` derives the same limit from the lander's shape. The verdict
+itself and the protected scoring lines are unchanged.
+
+Three findings:
+
+- The title can leave the ninth bit of the raster line set in `$D011`. The scene then never starts, so
+  it clears that bit itself. `scene.landing_plays_to_its_end` caught this.
+- Line 720 blinked the command module for a frame on every landing. Line 706 now goes round it.
+- MOSpeed needs the lowest module at `$5800` or higher. At `$5780` it splits its program around the
+  modules and the package cannot be built. The scene's code therefore has to fit in `$5800-$5EFF`, and
+  its shapes are in the gap behind the saved high score.
+
+The gate for this work ran together with the next section's.
+
+## Difficulty, caverns and the alarm
+
+**Why.** A tester reached level 30 without dying. After level 5 nothing got harder: the pads had stopped
+thinning out and the entry speed wrapped at 47.
+
+**The ramp.** `df` is 0 on level 1. A landing adds 6 and a crash takes 3 away, but never below `4*lv-4`
+(lines 831 and 833). It feeds four things:
+
+- Fuel. `src/fuel.s` burns `df * (20 + speed) / 1024` more units on each pass with the engine on.
+- Entry speed. Its limit in line 120 is `47+df/8`.
+- Refuelling. Line 705 refills at `399+df*3` or less, so a landing that had to burn more still qualifies.
+- Caverns and the alarm, by level and by fuel.
+
+Gravity, thrust and level 1 are untouched. In a simulation of the vertical descent, a careful pilot who
+keeps below a speed of 18 needs about 240 units for the low pad on level 3 and more than a full tank on
+level 30. `difficulty.always_rises_and_always_ends` proves that even a perfect pilot runs out by level 45
+in the easiest possible game.
+
+**Pace.** The subtraction in line 535 made a flight loop about 800 cycles longer, which would have weakened
+gravity. `half_cycles` in `src/dials.s` went from 35,700 to 35,300 to pay for it: 6.684 jiffies a pass
+against 6.681 before. The burn itself runs inside the fixed time of the dashboard update.
+
+**Caverns.** `src/cavern.s` runs after the painter. It clears the ground beside the low pad on its wider
+side, builds a wall on the other side and hangs a two-row roof from it. The pad next door is never
+touched. `tools/terrain_model.py` holds the same rules, and `make verify-terrain` compares both on 1,368
+levels, 681 of them with a cavern. A simulated pilot with the game's physics and pixel collision landed
+in 480 of 480 caverns at levels 6, 10, 14 and 18. In the emulator the check's own pilot landed in every one
+of its last 19; one earlier run crashed, and its cause was not found, so the check allows three landers.
+The demo avoids the covered pad.
+
+**Alarm.** 722 and 541 Hz in turn on voice 2, measured a little above the engine's level, from every
+0.8 seconds down to every 0.3. The pings of the ambience get the voice back when it ends.
+
+**Space.** The three parts fill the gaps behind the dials, the terrain and the random-number code.
+`tools/terrain.cfg` links the terrain and the random numbers together for that; the bank-0 package still
+links `src/rng.s` alone and is byte-identical. MOSpeed ran out of room and now compiles with
+`/xfloatopt=false`, which saves 1.1 KB and makes its arithmetic slower.
+
+163 canonical and 166 capacity checks pass, with the motion oracle 6 of 6 on both.
+
 ## Bank-2 layout and register findings
 
 `$DD00` low bits `01` select bank 2; the screen and pointer table move to
@@ -1048,8 +1161,8 @@ and strings grow above the code as the game runs; the startup `STREND` snapshot
 filler overwrote live runtime data, perturbing emulation timing and the demo's
 descent. The larger reserve keeps the filler clear of that working set, so the
 capacity proof measures free space without disturbing the running program. It
-still demonstrates 10,379 bytes of contiguous filler plus the reserve above the
-code, well clear of the dirge module at `$6200`. The title's separate character
+still demonstrates 7,907 bytes of contiguous filler plus the reserve above the
+code, well clear of the landing scene at `$5800`. The title's separate character
 page at `$8800` does not consume this executable headroom, and it is not
 protected by a `MEMSIZ` change either — the per-round collection in line 840 is
 what keeps the heap from ever descending that far.

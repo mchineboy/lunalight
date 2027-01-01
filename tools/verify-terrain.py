@@ -17,6 +17,7 @@ import terrain_model
 
 SCREEN, COLOURS, RANDOM, LOOKUP = 0x8400, 0xD800, 0x7C00, 0x8F40
 LEVEL, USED, PAD_HEIGHTS, PAD_COLUMNS, HEIGHTS = 3, 4, 6, 11, 16
+CAVERN, ROOF, SCRATCH = 0x7A20, 0x7582, 0x7600
 
 # opcode: (operation, addressing mode, cycles without page-crossing penalties)
 OPCODES = {
@@ -27,7 +28,7 @@ OPCODES = {
     0x8D: ("sta", "abs", 4), 0x9D: ("sta", "abx", 5), 0x85: ("sta", "zp", 3),
     0x91: ("sta", "iny", 6), 0x8E: ("stx", "abs", 4), 0x8C: ("sty", "abs", 4),
     0x69: ("adc", "imm", 2), 0x6D: ("adc", "abs", 4), 0xE9: ("sbc", "imm", 2),
-    0xED: ("sbc", "abs", 4), 0xFD: ("sbc", "abx", 4), 0xC9: ("cmp", "imm", 2),
+    0xED: ("sbc", "abs", 4), 0xFD: ("sbc", "abx", 4), 0xF9: ("sbc", "aby", 4), 0xC9: ("cmp", "imm", 2),
     0xCD: ("cmp", "abs", 4), 0xDD: ("cmp", "abx", 4), 0xE0: ("cpx", "imm", 2),
     0xC0: ("cpy", "imm", 2), 0x29: ("and", "imm", 2), 0x0D: ("ora", "abs", 4),
     0x0A: ("asl", "acc", 2), 0x4A: ("lsr", "acc", 2), 0x4E: ("lsr", "abs", 6),
@@ -39,7 +40,7 @@ OPCODES = {
     0x38: ("sec", "", 2), 0xD0: ("bne", "rel", 2), 0xF0: ("beq", "rel", 2),
     0x90: ("bcc", "rel", 2), 0xB0: ("bcs", "rel", 2), 0x10: ("bpl", "rel", 2),
     0x30: ("bmi", "rel", 2), 0x4C: ("jmp", "abs", 3), 0x20: ("jsr", "abs", 6),
-    0x60: ("rts", "", 6),
+    0x60: ("rts", "", 6), 0x49: ("eor", "imm", 2), 0x4D: ("eor", "abs", 4),
 }
 
 
@@ -56,6 +57,7 @@ class Machine:
             or 0xFB <= address <= 0xFE
             or SCREEN <= address < SCREEN + 1000
             or COLOURS <= address < COLOURS + 1000
+            or SCRATCH <= address < SCRATCH + 10
         ):
             raise RuntimeError(f"stray write to ${address:04X}")
         self.memory[address] = value
@@ -104,6 +106,8 @@ class Machine:
                 result = (left - memory[target]) & 0xFF
             elif name == "and":
                 a = result = a & memory[target]
+            elif name == "eor":
+                a = result = a ^ memory[target]
             elif name == "ora":
                 a = result = a | memory[target]
             elif name in ("asl", "lsr", "ror"):
@@ -168,6 +172,7 @@ def compare(machine: Machine, base: int, expected: terrain_model.Terrain) -> lis
         ("pad heights", PAD_HEIGHTS, [height for height, _ in expected.pads]),
         ("pad columns", PAD_COLUMNS, [column for _, column in expected.pads]),
         ("bytes used", USED, list(expected.used.to_bytes(2, "little"))),
+        ("roof", ROOF - base, [expected.roof]),
     ):
         seen = list(memory[base + offset : base + offset + len(wanted)])
         if seen != list(wanted):
@@ -178,6 +183,7 @@ def compare(machine: Machine, base: int, expected: terrain_model.Terrain) -> lis
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--terrain-prg", type=Path, required=True)
+    parser.add_argument("--cavern-prg", type=Path, required=True)
     parser.add_argument("--title-charset", type=Path, required=True)
     parser.add_argument("--cases", type=int, default=600)
     parser.add_argument("--seed", type=int, default=1)
@@ -187,9 +193,12 @@ def main() -> int:
     base = int.from_bytes(data[:2], "little")
     lookup = terrain_model.load_lookup(args.title_charset)
     machine = Machine(data[2:], base)
+    caverns = args.cavern_prg.read_bytes()  # the random numbers, with the cavern behind
+    start = int.from_bytes(caverns[:2], "little")
+    machine.memory[start : start + len(caverns) - 2] = caverns[2:]
     machine.memory[LOOKUP : LOOKUP + 64] = lookup
     source = random.Random(args.seed)
-    slowest = most_used = 0
+    slowest = most_used = roofed = 0
     # All-equal tables reach extremes that random bytes almost never do.
     flat = [(bytes([value]) * 1024, lv) for value in range(256) for lv in (1, 5, 20)]
     count = 0
@@ -203,17 +212,20 @@ def main() -> int:
         machine.memory[COLOURS : COLOURS + 1000] = b"\x0e" * 1000
         machine.memory[base + LEVEL] = level
         machine.call(base)
+        cycles = machine.cycles
+        machine.call(CAVERN)
         expected = terrain_model.generate(table, level, lookup)
         wrong = compare(machine, base, expected)
         if wrong:
             print(f"verify-terrain: case {number}, level {level}: {len(wrong)} differences")
             print("\n".join(f"  {line}" for line in wrong[:12]))
             return 1
-        slowest = max(slowest, machine.cycles)
+        slowest = max(slowest, cycles + machine.cycles)
         most_used = max(most_used, expected.used)
         count += 1
+        roofed += expected.roof > 0
     print(
-        f"verify-terrain: {count} levels identical to the model; slowest "
+        f"verify-terrain: {count} levels, {roofed} with a cavern, identical to the model; slowest "
         f"{slowest} cycles, at most {most_used} random bytes"
     )
     return 0

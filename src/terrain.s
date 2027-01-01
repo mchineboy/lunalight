@@ -17,7 +17,9 @@
 
 .setcpu "6502"
 
-.segment "LOADADDR"
+.export setrow, level, padh, padc, heights
+
+.segment "TERRAINADDR"
     .word entry
 
 SCREEN    = $8400
@@ -42,7 +44,7 @@ PAD_SURFACE  = 100
 SCR = $FB                       ; free of BASIC and the KERNAL, as in rng.s
 COL = $FD
 
-.segment "CODE"
+.segment "TERRAIN"
 
 entry:
     jmp terrain
