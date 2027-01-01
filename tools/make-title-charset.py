@@ -58,6 +58,7 @@ SHADED = 225
 PEAK = 228
 TRUSS = 229
 TABLE_CODE = 232
+UNDERSIDE = 252  # of a cavern roof; then its two tips, open to the left and right
 TABLE_ADDRESS = LOAD_ADDRESS + TABLE_CODE * 8
 
 
@@ -216,6 +217,11 @@ def lunar_glyphs() -> dict[int, bytes]:
         rock(0, 0, LIGHT_GREY, 0.82), lambda x, y: y - abs(2 * x - 7) // 2, 2
     )
     glyphs[CRATER] = crater()
+    roof = rock(2, 1, MID_GREY)
+    hang = (1, 0, 1, 2, 1, 0, 0, 1)  # how far short of the cell's foot each column ends
+    glyphs[UNDERSIDE] = slope(roof, lambda x, y: 7 - hang[x] - y, 1)
+    glyphs[UNDERSIDE + 1] = slope(roof, lambda x, y: x - y, 1)
+    glyphs[UNDERSIDE + 2] = slope(roof, lambda x, y: 7 - x - y, 1)
     return glyphs
 
 

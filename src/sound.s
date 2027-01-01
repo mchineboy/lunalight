@@ -1,4 +1,4 @@
-; In-flight sound for Lunalight: two short jingles and a very quiet ambience.
+; In-flight sound for Lunalight: two short jingles, the crash and a very quiet ambience.
 ;
 ; Fixed addresses for BASIC (canonical build only):
 ;
@@ -8,10 +8,12 @@
 ;   $6D09 / 27913  crash    play the crash jingle
 ;   $6D0C / 27916  playing  1 while a jingle sounds, otherwise 0
 ;   $6D0D / 27917  event    notes begun: ends at 5 for level up, 10 for crash
+;   $6D0E / 27918  boom     play the explosion
 ;
 ; Everything runs from the KERNAL interrupt (60 Hz on PAL and NTSC), so BASIC
 ; never waits for it. Voice 1 belongs to BASIC's engine, explosion and typing
-; click, and is touched here only during a jingle; none of those overlaps one.
+; click, and is touched here only during a jingle or the explosion; none of those
+; overlaps one.
 ; The ambience is a filtered drone on voice 3 and sparse pings on voice 2.
 ;
 ; The title music has its own player (src/music.s). Only one of the two may be
@@ -37,6 +39,7 @@ cutoff_hi  = $d416
 res_route  = $d417
 mode_vol   = $d418
 irq_vector = $0314
+alarm      = $7586             ; src/cavern.s
 
 ; Low-pass on, volume 15. BASIC writes the same value in line 240 and fades it in
 ; line 1400, always keeping bit 4, or the drone would drop out.
@@ -55,6 +58,12 @@ echo_delay = 22                ; frames from a ping to its echo
 ping_gap   = 100               ; least frames between pings; up to 127 more
 cutoff_min = $08
 cutoff_max = $20
+
+; The explosion, in frames: a hard crack, a short gap, then the boom. Noise on voice 1
+; and a falling pulse an octave or more below the engine on voice 2, both through a
+; filter that closes as they fall.
+boom_frame  = 6
+boom_end    = 86               ; before BASIC can start the crash jingle
 gap_frames = 3                 ; silence that separates jingle notes
 
 entry:
@@ -66,6 +75,7 @@ playing:
     .byte 0
 event:
     .byte 0
+    jmp boom
 
 start:
     jsr stop
@@ -98,6 +108,7 @@ unhooked:
     lda #0
     sta installed
     sta playing
+    sta booming
     ldx #$18
 silence:
     sta v1,x
@@ -128,10 +139,32 @@ play:
     sta timer
     lda #0
     sta bend
+    sta booming
     lda #1
     sta playing
     cli
 nothing:
+    rts
+
+boom:
+    lda installed
+    beq nothing
+    sei
+    lda #1
+    sta booming
+    ldx #$0d                    ; voices 1 and 2 from scratch
+blank:
+    lda crack,x
+    sta v1,x
+    dex
+    bpl blank
+    lda #$47                    ; everything through the filter
+    sta res_route
+    lda #$ff
+    sta cutoff_hi
+    lda #full_volume
+    sta mode_vol
+    cli
     rts
 
 ; Gate every voice off with the fastest envelope. Doing this a few frames before
@@ -176,12 +209,17 @@ begin_ambience:
 
 irq:
     lda playing
+    bne to_jingle
+    lda booming
     beq ambience
+    jmp explosion
+to_jingle:
     jmp jingle
 
 ; ---------------------------------------------------------------- ambience ---
 
 ambience:
+    jsr alarm
     lda drone_wait
     beq droning
     dec drone_wait
@@ -380,6 +418,89 @@ write_notes:
     sta v3+freq_hi
     rts
 
+; --------------------------------------------------------------- explosion ---
+
+explosion:
+    inc booming
+    ldx booming
+    cpx #boom_frame - 2
+    bcc exploded                ; the crack is still sounding
+    bne body
+    lda #$80                    ; cut it short: the gap makes the boom hit harder
+    sta v1+control
+    lda #$40
+    sta v2+control
+exploded:
+    jmp (old_irq)
+body:
+    cpx #boom_frame
+    bcc exploded
+    bne falling
+    ldx #$0d
+strike:
+    lda thud,x
+    sta v1,x
+    dex
+    bpl strike
+    lda thud+freq_lo+7
+    sta bass
+    lda thud+freq_hi+7
+    sta bass+1
+    lda #$60
+    sta rumble
+falling:
+    cpx #boom_end
+    bcs faded
+    lda rumble                  ; close the filter
+    sec
+    sbc #2
+    cmp #$0c
+    bcc shut
+    sta rumble
+shut:
+    lda rumble
+    sta cutoff_hi
+    lsr a
+    lsr a
+    lsr a
+    adc #3
+    sta v1+freq_hi              ; the noise sinks with it
+    lda bass+1                  ; the pulse falls by a 64th of itself
+    asl a
+    asl a
+    sta shifted
+    lda bass
+    sec
+    sbc shifted
+    tay
+    lda bass+1
+    sbc #0
+    cmp #2                      ; about 30 Hz: low enough
+    bcc deepest
+    sta bass+1
+    sty bass
+    sta v2+freq_hi
+    sty v2+freq_lo
+deepest:
+    jmp (old_irq)
+faded:
+    lda #0
+    sta booming
+    jsr begin_ambience
+    jmp (old_irq)
+
+; Registers of voices 1 and 2: freq, pulse, control, attack/decay, sustain/release.
+crack:
+    .word $5000, $0000
+    .byte $81, $00, $f0
+    .word $1000, $0800
+    .byte $41, $00, $f0
+thud:
+    .word $0c00, $0000
+    .byte $81, $0a, $0a
+    .word $0680, $0800
+    .byte $41, $0b, $0a
+
 wobble: .byte 30, 30, <-30, <-30, <-30, <-30, 30, 30
 
 crash_first = 5
@@ -423,6 +544,10 @@ installed:  .byte 0
 old_irq:    .word $ea31
 last_event: .byte 0
 timer:      .byte 1
+booming:    .byte 0            ; counts the frames of an explosion
+rumble:     .byte 0
+bass:       .word 0
+shifted:    .byte 0
 bend:       .byte 0            ; 0 none, 1 vibrato, 2 slide down
 note_lo:    .res 2, 0          ; melody, harmony
 note_hi:    .res 2, 0

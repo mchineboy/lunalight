@@ -76,9 +76,27 @@ LEVEL_UP_NOTES = 5
 CRASH_NOTES = 10
 TERRAIN_START = 0x7100
 DIALS_START = 0x6500
+# src/fuel.s, behind the dials: how hard the game is, and the extra fuel it costs.
+DIAL_SHAPES = 0x67D3 - DIALS_START  # 13 needle positions, 12 pixels each
+STRESS = 0x6870
+BURNED = 0x6871
+# src/cavern.s: the alarm's remaining frames and tone, the roof's row, and the roof itself.
+ALARM_WATCH = 0x7580
+ALARM_PITCH = 0x7581
+CAVERN_ROOF = 0x7582
+CAVERN_START = 0x7A20
 # src/dirge.s, the game-over music. Its third byte group is the "still playing" flag.
 DIRGE_START = 0x6200
 DIRGE_PLAYING = DIRGE_START + 6
+# src/boom.s, the picture of the crash.
+BOOM_START = 0x5F00
+# src/eva.s, the scene after a landing: its mode and running bytes, and its state.
+EVA_START = 0x5800
+EVA_MODE = EVA_START + 6
+EVA_RUNNING = EVA_START + 7
+EVA_STATE = 0x7600
+EVA_ART = 0x7718
+EVA_SUIT, EVA_VISOR, EVA_CLOTH = 184, 185, 252
 # The high score outlives CLR here: low, middle, high byte.
 SAVED_HIGH_SCORE = 0x7710
 MUSIC_START = 0x6900
@@ -100,12 +118,18 @@ RNG_TABLE = 0x7C00
 # callers would jump into empty RAM, and a stale table base would quietly feed
 # the terrain generator constant bytes instead of random ones.
 MODULE_CALLS = {
-    20: f"sys{SOUND_START + 3}:sys{DIRGE_START + 3}:clr",
+    20: f"sys{EVA_START + 3}:sys{SOUND_START + 3}:sys{DIRGE_START + 3}:clr",
     50: f"hs=peek({SAVED_HIGH_SCORE})",
-    960: f"sys{SOUND_START + 3}:sys{DIRGE_START}",
+    725: f"poke{EVA_MODE},sk:sys{EVA_START}",
+    830: f"sys{EVA_START + 3}:iflz=.then833",
+    135: f"poke{STRESS},df:poke{BURNED},.:",
+    535: f"fe=fe-peek({BURNED}):iffe<1thenfe=.",
+    1805: f"sys{SOUND_START + 9}",
+    960: f"sys{EVA_START + 3}:sys{SOUND_START + 3}:sys{DIRGE_START}",
     965: f"peek({DIRGE_PLAYING})",
     967: f"sys{DIRGE_START + 3}",
     970: f"sys{SOUND_START}",
+    1320: f"cr=1:sys{SOUND_START + 14}:sys{BOOM_START}:goto710",
     30: f"sys{RNG_START}:sys{TITLE_START}:sys{MUSIC_START}"
     f":gosub1020:sys{TITLE_START + 6}:sys{MUSIC_START + 3}"
     f":sys{SOUND_START}:gosub990",
@@ -118,14 +142,15 @@ MODULE_CALLS = {
     982: f"ck=peek({SOUND_PLAYING})",
     1100: f"iflv>1thensys{SOUND_START + 6}",
     1103: f"sys{RNG_START + 3}:poke{TERRAIN_START + 3},lv+(lv>255)*(lv-255)"
-    f":sys{TERRAIN_START}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
+    f":sys{TERRAIN_START}:sys{CAVERN_START}:sys{DIALS_START}:ri=peek({TERRAIN_START + 4})+256*peek({TERRAIN_START + 5})",
     1110: f"hh=peek({TERRAIN_START + 5}+i):cs=peek({TERRAIN_START + 10}+i)",
 }
 MODULE_ENTRIES = {
     SOUND_START, SOUND_START + 3, SOUND_START + 6, SOUND_START + 9,
     TITLE_START, TITLE_START + 3, TITLE_START + 6,
-    DIRGE_START, DIRGE_START + 3,
-    TERRAIN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
+    DIRGE_START, DIRGE_START + 3, SOUND_START + 14, BOOM_START,
+    EVA_START, EVA_START + 3,
+    TERRAIN_START, CAVERN_START, DIALS_START, DIALS_START + 3, MUSIC_START, MUSIC_START + 3, RNG_START, RNG_START + 3, RNG_START + 12,
 }
 TITLE_D018 = 0x12
 FLIGHT_D018 = 0x12
@@ -169,7 +194,13 @@ FLIGHT_POINTERS = {
     FIELD_POINTER_INDEX: FIELD_SLOT,
     MODULE_POINTER_INDEX: MODULE_SLOT,
 }
-EXPLOSION_POINTER_RANGE = (203, 242)
+# Explosion shapes: the bank-0 fallback shows the original ones on sprites 4-7. The
+# canonical build draws its own on sprites 0, 1, 6 and 7 (src/boom.s), 12 frames for
+# each quarter, then the two pieces of the lander.
+REFERENCE_EXPLOSION_POINTERS = (203, 242)
+EXPLOSION_START = 0xA000
+EXPLOSION_FRAMES = 12
+EXPLOSION_POINTERS = range(128, 128 + EXPLOSION_FRAMES)
 # $D015 enable masks the flight loop writes: coast keeps the lander, its black
 # interior fill, the two decoration sprites, the flag pair and command module
 # (all but exhaust sprite 6 = 191); thrust enables all eight sprites.
@@ -178,7 +209,6 @@ THRUST_ENABLE = 255
 # Sprite pointers the source POKEs during flight, the added shapes and explosion.
 USED_POINTERS = (
     tuple(range(187, 203))
-    + tuple(range(203, 243))
     + PATCHED_SLOTS
     + (253, 254)
 )
@@ -507,6 +537,10 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             f"covers {layout['rng']}",
         )
     if args.music_prg is not None:
+        eva_addr, eva = load_prg(args.eva_prg)
+        layout["eva"] = hexrange(eva_addr, len(eva))
+        boom_addr, boom = load_prg(args.boom_prg)
+        layout["boom"] = hexrange(boom_addr, len(boom))
         dirge_addr, dirge = load_prg(args.dirge_prg)
         layout["dirge"] = hexrange(dirge_addr, len(dirge))
         dials_addr, dials = load_prg(args.dials_prg)
@@ -517,13 +551,13 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
         layout["terrain"] = hexrange(terrain_addr, len(terrain))
         sound_addr, sound = load_prg(args.sound_prg)
         layout["sound"] = hexrange(sound_addr, len(sound))
-        layout["code_growth_ceiling"] = f"${dirge_addr - 1:04X}"
-        layout["code_headroom_bytes"] = dirge_addr - 1 - code_end
+        layout["code_growth_ceiling"] = f"${eva_addr - 1:04X}"
+        layout["code_headroom_bytes"] = eva_addr - 1 - code_end
         layout["headroom_under_old_sprite_layout_bytes"] = original_addr - 1 - code_end
         report.check(
             "static.growth_ceiling_above_old_sprite_start",
-            dirge_addr - 1 > original_addr,
-            f"ceiling ${dirge_addr - 1:04X} (dirge start - 1), old sprite start "
+            eva_addr - 1 > original_addr,
+            f"ceiling ${eva_addr - 1:04X} (eva start - 1), old sprite start "
             f"${original_addr:04X}, code ends ${code_end:04X}",
             "the reachable ceiling lies past the freed sprite region",
         )
@@ -531,17 +565,49 @@ def static_layout(args: argparse.Namespace, report: Report) -> dict[str, Any]:
             rng_addr, rng = load_prg(args.rng_prg)
             report.check(
                 "static.assets_in_ascending_order",
-                code_end < dirge_addr == DIRGE_START
+                code_end < eva_addr == EVA_START
+                and eva_addr + len(eva) - 1 < boom_addr == BOOM_START
+                and boom_addr + len(boom) - 1 < dirge_addr == DIRGE_START
                 and dirge_addr + len(dirge) - 1 < dials_addr == DIALS_START
                 and dials_addr + len(dials) - 1 < music_addr == MUSIC_START
                 and music_addr + len(music) - 1 < sound_addr == SOUND_START
                 and sound_addr + len(sound) - 1 < terrain_addr == TERRAIN_START
                 and terrain_addr + len(terrain) - 1 < rng_addr
                 and rng_addr + len(rng) - 1 < sprite_addr,
-                f"code end ${code_end:04X} < dirge ${dirge_addr:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
+                f"code end ${code_end:04X} < eva ${eva_addr:04X} < boom ${boom_addr:04X} < dirge ${dirge_addr:04X} < dials ${dials_addr:04X} < music ${music_addr:04X} < sound ${sound_addr:04X} < terrain ${terrain_addr:04X} < "
                 f"rng ${rng_addr:04X} < sprites ${sprite_addr:04X}",
-                "code, dials $6500, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
+                "code, eva $5800, boom $5F00, dirge $6200, dials $6500, music $6900, sound $6D00, terrain $7100, rng $7800, sprites $AE7C in ascending order",
             )
+        art_addr, art = load_prg(Path(f"{args.eva_prg}.art"))
+        layout["eva_shapes"] = hexrange(art_addr, len(art))
+        offset = art_addr - full_addr
+        report.check(
+            "static.landing_scene_shapes_embedded",
+            art_addr == EVA_ART > SAVED_HIGH_SCORE + 2
+            and art_addr + len(art) <= RNG_START
+            and full[offset : offset + len(art)] == art,
+            layout["eva_shapes"],
+            "between the saved high score and the random numbers",
+        )
+        explosion_addr, explosion = load_prg(args.explosion_prg)
+        layout["explosion"] = hexrange(explosion_addr, len(explosion))
+        offset = explosion_addr - full_addr
+        report.check(
+            "static.explosion_shapes_embedded",
+            explosion_addr == EXPLOSION_START
+            and explosion_addr + len(explosion) <= sprite_addr
+            and full[offset : offset + len(explosion)] == explosion,
+            layout["explosion"],
+            "the explosion loads at $A000, below the other sprites",
+        )
+        palettes = load_explosion_tool().PALETTES
+        report.check(
+            "static.explosion_palette_matches_its_drawing",
+            len(palettes) == EXPLOSION_FRAMES
+            and b"".join(bytes(shade) for shade in zip(*palettes)) in boom,
+            f"{len(palettes)} frames",
+            "src/boom.s colours every frame as tools/make-explosion.py drew it",
+        )
     if args.filler is not None:
         start, end, value = args.filler
         offset = start - full_addr
@@ -626,8 +692,9 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         680: "lz=i:tp=tp+pb(i)",
         690: "next",
         700: "iflz=.thenxz=1:goto1320",
-        705: "ifrf(lz)<>.andfe<=399thenfe=1000:e7=1",
-        706: "gosub1700:goto720",
+        705: "ifrf(lz)<>.andfe<=399+df*3thenfe=1000:e7=1",
+        # Line 720 would switch the module and the flag off for a frame.
+        706: f"gosub1700:gosub1210:pokev+21,{COAST_ENABLE}:goto725",
         1700: f"pokepn+6,{DUST_SLOT}",
     }
     missing = [line for line in required if line not in variant]
@@ -643,6 +710,54 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
         {"missing": missing, "differing": differing},
         "verdict/threshold/pad-loop/refuel lines present with generic pad "
         "metadata (px/pw/py/pb/rf) and float velocity threshold 5",
+    )
+
+    difficulty_logic(variant, report)
+
+    # A landing with a foot past the pad earns nothing. Work out from the lander's own
+    # shape which positions those are, and compare them with the limit in line 702.
+    sprite_addr, sprites = load_prg(args.sprite_prg)
+    upright = args.vic_bank * 0x4000 + 187 * 64 - sprite_addr
+    rows = [
+        int.from_bytes(sprites[upright + row * 3 : upright + row * 3 + 3], "big")
+        for row in range(21)
+    ]
+    feet = [column for column in range(24) if [r for r in rows if r][-1] >> 23 - column & 1]
+    left_foot = [column for column in feet if column < 12]
+    right_foot = [column for column in feet if column >= 12]
+    limit = re.search(r"ifabs\(ht\)>([\d.]+)thensk=2\+\(ht>0\):goto706",
+                      _normalize(variant.get(702, "")))
+    wrong = []
+    for centre in range(32):
+        left = centre - SPRITE_CENTRE_OFFSET
+        expected = (
+            1 if left + min(right_foot) > 31 else 2 if left + max(left_foot) < 0 else 0
+        )
+        height = centre - 15.5
+        got = (1 if height > 0 else 2) if limit and abs(height) > float(limit[1]) else 0
+        if got != expected:
+            wrong.append((centre, got, expected))
+    report.check(
+        "landing.one_leg_limit_matches_the_feet",
+        limit is not None and "ht=pf-px(lz)-15.5" in _normalize(variant[702]) and not wrong,
+        {"line_702": variant.get(702), "feet": feet, "wrong": wrong},
+        "a foot that touches the pad counts; 1 the right foot missed, 2 the left",
+    )
+    stuck = {
+        735: "ifskthen1800",
+        1805: "sk=.:nm=nm-1:n2=n2-7:lz=.",
+        1810: "gosub982:goto785",
+    }
+    stuck_diff = [
+        line
+        for line, expected in stuck.items()
+        if _normalize(expected) not in _normalize(variant.get(line, ""))
+    ]
+    report.check(
+        "landing.one_leg_earns_nothing",
+        not stuck_diff,
+        {"differing": stuck_diff},
+        "lines 740-780 are skipped, a lander is lost and the level is flown again",
     )
 
     # Line 720 is held byte-identical to the bank-0 fallback, and it writes
@@ -720,16 +835,16 @@ def landing_logic(args: argparse.Namespace, report: Report) -> None:
     )
 
     progression = {
-        831: "lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188",
+        831: "lv=lv+1:df=df+6",
+        832: "gosub1100:pokev+16,fm:pokev+21,188",
         837: "pokev+1,28:pokev+3,28:pokev+13,28",
         970: "lv=1:gosub986:gosub1100:goto840",
-        1410: "pokev+1,12:pokev+3,12:pokev+21,12",
         1100: "a$=\"{lgrn}level\"+str$(lv):gosub987",
         1103: "poke28931,lv+(lv>255)*(lv-255)",
         1110: "pw(i)=.:rf(i)=.:ifhh=.then1160",
         1160: "next:poke679,45:sys30732:gosub986",
         1153: "pb(i)=pb(i)+50*lv-50",
-        1923: "ifal=akorpw(al)=.then",
+        1923: "ifal=akorpw(al)=.orlv>5andrf(al)then",
     }
     progression_diff = [
         line
@@ -1175,6 +1290,15 @@ def load_title_tool() -> Any:
     return module
 
 
+def load_explosion_tool() -> Any:
+    path = Path(__file__).with_name("make-explosion.py")
+    spec = importlib.util.spec_from_file_location("make_explosion", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def check_title(session: Session, report: Report) -> None:
     screen = session.wait_for_screen(TITLE_NEEDLES, session.args.startup_timeout)
     if session.args.patch_d018 is not None:
@@ -1281,13 +1405,14 @@ def ground_state(session: Session) -> dict[str, Any]:
         "level": int(match.group(1)) if match else None,
         "pads": pads,
         "ground": ground,
+        "stress": session.monitor.memory_paused(STRESS, STRESS)[0],
     }
 
 
 def check_progression(rounds: list[dict[str, Any]], report: Report) -> None:
     """A landing must bring the next level and new ground; a crash neither."""
     summary = [
-        {key: entry.get(key) for key in ("level", "pads", "landed")}
+        {key: entry.get(key) for key in ("level", "pads", "landed", "stress")}
         | {"new_ground": index > 0 and entry["ground"] != rounds[index - 1]["ground"]}
         for index, entry in enumerate(rounds)
     ]
@@ -1328,6 +1453,15 @@ def check_progression(rounds: list[dict[str, Any]], report: Report) -> None:
         all(entry["pads"] == expected_pads(entry["level"] or 0) for entry in rounds),
         summary,
         "5 pads at levels 1-2, 4 at levels 3-4, 3 from level 5",
+    )
+    wanted = [0]
+    for entry in rounds[1:]:
+        floor = 4 * (entry["level"] or 0) - 4
+        wanted.append(wanted[-1] + 6 if entry["landed"] else max(floor, wanted[-1] - 3))
+    report.equal(
+        "progression.landing_hardens_and_crash_eases",
+        [entry["stress"] for entry in rounds],
+        wanted,
     )
     report.facts["progression"] = summary
 
@@ -1436,13 +1570,14 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
             if high is not None:
                 highs.add(high)
             bonus_seen = bonus_seen or any("bonus" in line for line in screen)
-            if vic[0x15] == 252 and not attempt_exploded:
-                attempt_exploded = True
-                explosions += 1
             y = vic[1]
             player_pointer = monitor.memory_paused(
                 session.pointer_base, session.pointer_base
             )[0]
+            exploding = player_pointer in EXPLOSION_POINTERS
+            if exploding and not attempt_exploded:
+                attempt_exploded = True
+                explosions += 1
             if (
                 y <= 35
                 # The lander is parked off-screen between rounds, so compare with
@@ -1459,7 +1594,11 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
                 current_score = score if score is not None else previous_score
                 if not attempt_exploded and current_score > previous_score:
                     successes += 1
-                rounds.append(ground_state(session) | {"landed": not attempt_exploded})
+                on_one_leg = monitor.memory_paused(EVA_MODE, EVA_MODE)[0] != 0
+                rounds.append(
+                    ground_state(session)
+                    | {"landed": not attempt_exploded and not on_one_leg}
+                )
                 monitor.resume()
                 starts.append(
                     {"x": x, "score": current_score, "lems": lems or 0}
@@ -1469,7 +1608,11 @@ def check_attract(args: argparse.Namespace, report: Report) -> None:
                 descended = False
                 pull_ups.append(pull_up(track))
                 track = []
-            elif y > 40 and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE):
+            elif (
+                y > 40
+                and not exploding
+                and vic[0x15] in (COAST_ENABLE, THRUST_ENABLE)
+            ):
                 descended = True
                 track.append((vic[0] + (256 if vic[0x10] & 1 else 0), y))
             # Under warp this samples about every 0.2 emulated seconds; a spawn
@@ -1971,7 +2114,10 @@ def check_dials(
     )
     screen = decode_screen(session.screen_codes())
     _, dials = load_prg(session.args.dials_prg)
-    shapes = [dials[-13 * 12 :][start : start + 12] for start in range(0, 13 * 12, 12)]
+    shapes = [
+        dials[start : start + 12]
+        for start in range(DIAL_SHAPES, DIAL_SHAPES + 13 * 12, 12)
+    ]
     drawn = {}
     for dial, name in enumerate(READING_COLUMNS):
         base = DIAL_CODE * 8 + dial * DIAL_BYTES
@@ -2380,6 +2526,456 @@ def check_player_landing(args: argparse.Namespace, report: Report) -> None:
         session.close()
 
 
+def find_pads(codes: bytes) -> list[tuple[int, int, bool, bool]]:
+    """Left edge and landing Y of every pad, and whether the ground falls at each side."""
+    pads = []
+    for row in range(12, 24):
+        line = codes[row * 40 : row * 40 + 40]
+        for match in re.finditer(bytes((PAD_SURFACE_TILE,)) * 4, line):
+            start, end = match.span()
+            pads.append((
+                24 + 8 * start,
+                50 + 8 * row - 14,
+                start > 0 and line[start - 1] == 0x20,
+                end < 40 and line[end] == 0x20,
+            ))
+    return pads
+
+
+def fly_to_touchdown(session: Session, one_leg: bool) -> bool:
+    """Fly one lander down. True once the dust of a landing appears, False on a crash."""
+    monitor = session.monitor
+    assert monitor is not None
+    dropping = flying = False
+    try:
+        for _ in range(3000):
+            # Near the ground stop at the dust as well, which line 1700 puts on sprite 6.
+            monitor.stop_on_store(0xD001, 0xD00D if dropping else None)
+            vic = monitor.memory_paused(0xD000, 0xD01F)
+            pointers = monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
+            y = vic[1]
+            if dropping and pointers[6] == DUST_SLOT:
+                return True
+            if flying and y in (12, 28):
+                return False
+            codes = session.screen_codes()
+            screen = decode_screen(codes)
+            speeds = [
+                re.match(r"\s*(-?\d+)", screen[READING_ROW][left:right])
+                for left, right in (READING_COLUMNS["vel"], READING_COLUMNS["hor"])
+            ]
+            if y <= 28 or not all(speeds):
+                continue
+            flying = True
+            fall, drift = (int(match.group(1)) for match in speeds if match)
+            if vic[0x15] == THRUST_ENABLE:
+                drift += {188: 1, 189: 2, 194: -1, 193: -2}.get(pointers[0], 0)
+            x = vic[0] + (256 if vic[0x10] & 1 else 0)
+            targets = [
+                (left + shift, pad_y)
+                for left, pad_y, falls_left, falls_right in find_pads(codes)
+                for shift, usable in (
+                    ((15, falls_right), (-7, falls_left)) if one_leg else ((4, True),)
+                )
+                if usable
+            ]
+            if not targets:
+                return False
+            goal_x, goal_y = min(targets, key=lambda target: abs(target[0] - x))
+            dropping = dropping or (abs(goal_x - x) < 3 and abs(drift) < 2)
+            monitor.set_joyport(
+                1,
+                player_stick(
+                    goal_x - x, goal_y - y, fall + 0.5, drift, pointers[0], dropping
+                ),
+            )
+        raise TimeoutError("the lander never came down")
+    finally:
+        monitor.set_joyport(1, 0x1F)
+
+
+def watch_landing_scene(session: Session) -> dict[str, Any]:
+    """Look at every frame from the dust until BASIC ends the scene."""
+    monitor = session.monitor
+    assert monitor is not None
+    states: list[int] = []
+    poses: set[int] = set()
+    changed = {"earth": 0, "module": 0}
+    first: dict[str, bytes] = {}
+    last: tuple[bytes, bytes, bytes, int, dict[str, int]] | None = None
+    screen: list[str] = []
+    began = settled = clock = 0
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        width, _, pixels, inner = monitor.display()
+        running = monitor.memory_paused(EVA_RUNNING, EVA_RUNNING)[0]
+        clock = int.from_bytes(monitor.memory_paused(0xA0, 0xA2), "big")
+        vic = monitor.memory_paused(0xD000, 0xD02E)
+        if running:
+            began = began or clock
+            state = monitor.memory_paused(EVA_STATE, EVA_STATE)[0]
+            if not states or states[-1] != state:
+                states.append(state)
+                settled = clock
+            pointers = monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
+            poses.add(pointers[0])
+            for name, x in (("earth", 60), ("module", vic[14])):
+                left, top = inner["x_offset"] + x - 24, inner["y_offset"] + 5
+                area = b"".join(
+                    pixels[row * width + left : row * width + left + 24]
+                    for row in range(top, top + 26)
+                )
+                changed[name] += first.setdefault(name, area) != area
+            last = (vic, pointers, pixels, width, inner)
+            if state in (7, 8) and clock - settled == 20:
+                session.snapshot("scene")
+            now = session.screen()
+            if not screen or len(now[8].strip()) >= len(screen[8].strip()):
+                screen = now
+        elif began:
+            break
+    assert last is not None
+    vic_after = monitor.memory_paused(0xD000, 0xD01F)
+    vic, pointers, pixels, width, inner = last
+    suit_x = vic[12] + (256 if vic[0x10] & 0x40 else 0)
+    cloth = [
+        pixels[row * width + column]
+        for row in range(inner["y_offset"] + vic[13] - 49, inner["y_offset"] + vic[13] - 42)
+        for column in range(
+            inner["x_offset"] + suit_x - 24 - 24, inner["x_offset"] + suit_x - 24 + 48
+        )
+    ]
+    return {
+        "states": states,
+        "lander": sorted(poses),
+        "suit": pointers[6],
+        "flag_pixels": {name: cloth.count(code) for name, code in (("green", 5), ("blue", 6))},
+        "scenery_changes": changed,
+        "settled_after": settled - began,
+        "lasted": clock - began,
+        "message": screen[8].strip().lower(),
+        "after": vic_after,
+    }
+
+
+def check_landing_scene(args: argparse.Namespace, report: Report) -> None:
+    """Land properly, then on one leg, as a player, and watch what happens after."""
+    for one_leg in (False, True):
+        name = "one_leg" if one_leg else "landing"
+        session = Session(
+            args, shot_prefix=f"{args.shot_prefix}-{name}", control_port_io=True, warp=True
+        )
+        monitor = session.monitor
+        assert monitor is not None
+        try:
+            session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+            monitor.set_joyport(1, 0x1F)
+            monitor.inject_paused(F7)
+            monitor.stop_on_store(0xD000)
+            session.wait_for_screen(FLIGHT_NEEDLES, 30.0)
+            tries = 0
+            down = False
+            while tries < 4 and not down:
+                tries += 1
+                down = fly_to_touchdown(session, one_leg)
+            if not down:
+                report.check(f"scene.{name}_reached", False, tries, "down within 4 tries")
+                continue
+            before = session.screen_codes()
+            scores = status_values(decode_screen(before))
+            seen = watch_landing_scene(session)
+            after = seen.pop("after")
+            report.check(
+                f"scene.{name}_plays_to_its_end",
+                seen["states"]
+                in (
+                    [[0, 1, 2] + [3, 4] * hops + [8] for hops in range(1, 6)]
+                    if one_leg
+                    else [[0, 2] + [3, 4] * hops + [5, 6, 7] for hops in range(1, 6)]
+                )
+                and seen["suit"] == EVA_SUIT
+                and seen["settled_after"] + 30 < seen["lasted"],
+                seen,
+                "every stage in order, done half a second before BASIC moves on",
+            )
+            report.check(
+                f"scene.{name}_leaves_the_sky_alone",
+                not any(seen["scenery_changes"].values())
+                and list(after[4:8]) == [60] * 4
+                and after[0x1C] == 0
+                and not after[0x15] & 0x40,
+                {"changes": seen["scenery_changes"], "after": after.hex()},
+                "the Earth and the command module look the same in every picture",
+            )
+            report.check(
+                f"scene.{name}_has_the_right_ending",
+                (
+                    len(seen["lander"]) == 2
+                    and bool({188, 194} & set(seen["lander"]))
+                    and not any(seen["flag_pixels"].values())
+                    and "one leg off" in seen["message"]
+                )
+                if one_leg
+                else seen["lander"] == [187] and min(seen["flag_pixels"].values()) >= 8,
+                seen,
+                "a tipped lander and a message" if one_leg else "an upright lander and a flag",
+            )
+            if one_leg:
+                monitor.stop_on_store(0xD010)
+                deadline = time.monotonic() + 20
+                codes = before
+                while time.monotonic() < deadline:
+                    monitor.stop_on_store(0xD001)
+                    codes = session.screen_codes()
+                    if monitor.memory_paused(0xD001, 0xD001)[0] not in (12, 28):
+                        break
+                now = status_values(decode_screen(codes))
+                report.check(
+                    "scene.one_leg_costs_a_lander_and_earns_nothing",
+                    now == (scores[0], scores[1], (scores[2] or 0) - 1)
+                    and ground_state(session)["level"] == 1
+                    and codes[12 * 40 : 24 * 40] == before[12 * 40 : 24 * 40],
+                    {"before": scores, "after": now},
+                    "the same score, level and ground, and one lander fewer",
+                )
+        finally:
+            session.close()
+
+
+def least_fuel(stress: int) -> float:
+    """Fuel that a perfect pilot needs from the top of the screen to the low pad."""
+    fall = 37 + stress / 8  # the slowest entry after line 120 has wrapped the speed
+    height, fuel, part = 186.0, 0.0, 0.0
+    while height > 0:
+        if fall > 5 and (fall * fall - 25) / 24 >= height:
+            part += stress * (20 + int(fall)) / 1024
+            fuel += 1
+            fall -= 0.6
+        else:
+            fall += 0.6
+        height -= 0.1 + fall / 20
+    return fuel + part
+
+
+def difficulty_logic(variant: dict[int, str], report: Report) -> None:
+    """The ramp: nothing on level 1, always steeper, and never playable forever."""
+    lines = {
+        60: "df=.:",
+        120: "ifn2>47+df/8thenn2=37+df/8",
+        831: "lv=lv+1:df=df+6:ifdf>250thendf=250",
+        833: "iflz=.thendf=df-3:ifdf<4*lv-4thendf=4*lv-4:ifdf>250thendf=250",
+        970: "df=.:",
+    }
+    wrong = [
+        line
+        for line, text in lines.items()
+        if _normalize(text) not in _normalize(variant.get(line, ""))
+    ]
+    stress = 0
+    course = [0]
+    for level in range(2, 61):  # the easiest game: every spare lander lost at once
+        stress = min(250, stress + 6)
+        if level <= 5:
+            stress = max(4 * level - 4, stress - 3)
+        course.append(stress)
+    ends = next(
+        (level for level, value in enumerate(course, 1) if least_fuel(value) > 1000), None
+    )
+    report.check(
+        "difficulty.always_rises_and_always_ends",
+        not wrong
+        and all(later > earlier for earlier, later in zip(course[:40], course[1:41]))
+        and ends is not None
+        and ends <= 45,
+        {"lines_changed": wrong, "level_30": course[29], "last_level_for_anyone": ends},
+        "0 on level 1, higher on each level even with a crash on each of the first five, "
+        "and past a full tank for a perfect pilot by level 45",
+    )
+
+
+CAVERN_LEVEL = 18
+CAVERN_STRESS = 102
+
+
+def fly_into_cavern(
+    session: Session, ground: terrain_model.Terrain, seen: dict[str, Any]
+) -> bool:
+    """Come down beside the roof, slip in under it and land. False on a crash."""
+    monitor = session.monitor
+    assert monitor is not None
+    # After a crash, wait for the next lander at the top of the screen.
+    while seen["crashes"]:
+        monitor.stop_on_store(DIALS_START + 8)
+        if 28 < monitor.memory_paused(0xD001, 0xD001)[0] < 60:
+            break
+    height, first = next(pad for pad in ground.pads if 0 < pad[0] < 5)
+    pad_x, pad_y = 24 + 8 * first, 242 - 8 * height
+    room, side = ground.mouth
+    cover = 3 if CAVERN_LEVEL >= 14 else 2
+    if side > 0:
+        opening = (pad_x + 8 * cover, pad_x + 32 + 8 * room)
+    else:
+        opening = (pad_x - 8 * room, pad_x + 32 - 8 * cover)
+    beside = max(25, (opening[0] + opening[1] - 24) // 2)
+    under = 50 + 8 * (ground.roof + 1)
+    x = y = passes = 0
+    before: tuple[int, int, int, int] | None = None
+    try:
+        for _ in range(3000):
+            near = pad_y - y < 9 and passes > 30
+            if near:
+                monitor.stop_on_store(0xD001, 0xD00D)
+            else:
+                monitor.stop_on_store(DIALS_START + 8)
+            vic = monitor.memory_paused(0xD000, 0xD015)
+            pointers = monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
+            x, y = vic[0] + (256 if vic[0x10] & 1 else 0), vic[1]
+            if pointers[6] == DUST_SLOT:
+                return True
+            if pointers[0] in EXPLOSION_POINTERS or (passes > 30 and y <= 28):
+                seen["crashes"].append({"from": before, "x": x, "y": y, "pad": (pad_x, pad_y)})
+                return False
+            values = monitor.memory_paused(DIALS_START + 6, DIALS_START + 9)
+            fall, drift = values[0] - 128, values[1] - 128
+            fuel = values[2] + 256 * values[3]
+            if not near:
+                passes += 1
+                if passes == 1:
+                    monitor.set_memory(STRESS, bytes((CAVERN_STRESS,)))
+                elif before is not None and passes > 3:
+                    used = monitor.memory_paused(BURNED, BURNED)[0]
+                    thrust, speed = before[0], abs(before[1])
+                    seen["passes"] += 1
+                    seen["used"] += used
+                    if thrust:
+                        seen["wanted"] += CAVERN_STRESS * (20 + speed) / 1024
+                    elif used:
+                        seen["used_coasting"] += used
+                    if not 0 <= before[2] - fuel - used <= 3:
+                        seen["tank_wrong"] += 1
+                before = (vic[0x15] == THRUST_ENABLE, fall, fuel, y)
+                if 12 <= passes < 40 and not seen["crashes"]:  # pretend that the tank is nearly dry
+                    monitor.set_memory(DIALS_START + 8, bytes((200, 0)))
+                    seen["alarm"] += monitor.memory_paused(ALARM_WATCH, ALARM_WATCH)[0] > 0
+                    seen["tones"].add(monitor.memory_paused(ALARM_PITCH, ALARM_PITCH)[0])
+                    # The dials are drawn after this stop, so they lag by one pass.
+                    column = READING_COLUMNS["fuel"][0]
+                    colours = monitor.memory_paused(
+                        0xD800 + READING_ROW * 40 + column,
+                        0xD800 + READING_ROW * 40 + column + 3,
+                    )
+                    if passes > 14:
+                        seen["tints"] |= {value & 15 for value in colours}
+                elif passes == 90 and not seen["crashes"]:
+                    seen["alarm_after"] = monitor.memory_paused(ALARM_WATCH, ALARM_WATCH)[0]
+            inside = y > under - 4
+            ahead = (pad_x + 4 if inside else beside) - x
+            limit, share = (3, 3) if inside or y > 110 else (12, 5)
+            wanted = 0
+            if abs(ahead) > 1:
+                wanted = max(-limit, min(limit, int(ahead / share) or (1 if ahead > 0 else -1)))
+            change = wanted - drift
+            attitude = 188 if change > 0 else 194 if change < 0 else 187
+            pointer = pointers[0]
+            turn = 0
+            if pointer != attitude:
+                right = (pointer, attitude) in ((187, 188), (194, 187), (194, 188), (193, 194))
+                turn = 8 if right else 4
+            if pad_y - y < 45:
+                fall_limit = 4
+            elif abs(ahead) > 3 and not inside and y >= 70:
+                fall_limit = 3 if y < 95 else -3
+            else:
+                fall_limit = 14
+            thrust = fall >= fall_limit or (change and pointer == attitude and fall > -3)
+            monitor.set_joyport(1, 0x1F & ~turn & ~(16 if thrust else 0))
+        raise TimeoutError("the lander never came down")
+    finally:
+        monitor.set_joyport(1, 0x1F)
+
+
+def check_difficulty(args: argparse.Namespace, report: Report) -> None:
+    """Give a new game the ground and the fuel burn of a late level, and fly it."""
+    session = Session(
+        args, shot_prefix=f"{args.shot_prefix}-cavern", control_port_io=True, warp=True
+    )
+    monitor = session.monitor
+    assert monitor is not None
+    try:
+        session.wait_for_screen(TITLE_NEEDLES, args.startup_timeout)
+        monitor.set_joyport(1, 0x1F)
+        monitor.inject_paused(F7)
+        monitor.stop_on_store(TERRAIN_START + 3)  # line 1103 names the level; change it
+        monitor.set_memory(TERRAIN_START + 3, bytes((CAVERN_LEVEL,)))
+        monitor.stop_on_store(DIALS_START + 8)
+        codes = session.screen_codes()
+        ground = terrain_model.generate(
+            monitor.memory_paused(RNG_TABLE, RNG_TABLE + 0x3FF),
+            CAVERN_LEVEL,
+            terrain_model.load_lookup(args.title_charset),
+        )
+        wrong = terrain_model.differences(ground, codes, monitor.memory_paused(0xD800, 0xDBE7))
+        roof = monitor.memory_paused(CAVERN_ROOF, CAVERN_ROOF)[0]
+        report.check(
+            "difficulty.cavern_matches_reference_model",
+            not wrong and roof == ground.roof > 0,
+            {"different_cells": len(wrong), "sample": wrong[:4], "roof": roof},
+            "a roof over the low pad, cell for cell as tools/terrain_model.py draws it",
+        )
+        seen: dict[str, Any] = {
+            "passes": 0, "used": 0, "wanted": 0.0, "used_coasting": 0, "tank_wrong": 0,
+            "crashes": [], "alarm": 0, "tones": set(), "tints": set(), "alarm_after": None,
+        }
+        down = False
+        while not down and len(seen["crashes"]) < 3:  # a crash keeps the ground
+            down = fly_into_cavern(session, ground, seen)
+        session.snapshot("down")
+        report.check(
+            "difficulty.cavern_can_be_flown",
+            down,
+            {
+                "landed": down,
+                "passes": seen["passes"],
+                "crashes": seen["crashes"],
+                "roof": ground.roof,
+                "mouth": ground.mouth,
+                "pads": ground.pads,
+            },
+            "one of three landers comes down beside the roof, slips in under it and lands",
+        )
+        report.check(
+            "difficulty.fuel_burn_follows_stress_and_speed",
+            seen["used"] > 50
+            and abs(seen["used"] - seen["wanted"]) <= 2
+            and not seen["used_coasting"]
+            and not seen["tank_wrong"],
+            {key: seen[key] for key in ("passes", "used", "wanted", "used_coasting", "tank_wrong")},
+            "stress * (20 + speed) / 1024 more on each pass with the engine on, and "
+            "the tank falls by exactly that and the normal amount",
+        )
+        report.check(
+            "difficulty.low_fuel_alarm",
+            seen["alarm"] >= 26
+            and len(seen["tones"]) == 2
+            and len(seen["tints"]) == 2
+            and seen["alarm_after"] == 0,
+            {key: seen[key] for key in ("alarm", "tones", "tints", "alarm_after")},
+            "two tones and a flashing reading while the tank is low, then silence",
+        )
+        if down:
+            scene = watch_landing_scene(session)
+            report.check(
+                "difficulty.scene_plays_in_the_cavern",
+                scene["states"]
+                in [[0, 2] + [3, 4] * hops + [5, 6, 7] for hops in range(1, 6)]
+                and min(scene["flag_pixels"].values()) >= 8,
+                {key: scene[key] for key in ("states", "flag_pixels", "lander")},
+                "the astronaut climbs down and plants the flag outside the cavern",
+            )
+    finally:
+        session.close()
+
+
 def check_controls(args: argparse.Namespace, report: Report) -> None:
     """Exercise joystick port 2 and both keyboard fallback paths."""
     session = Session(
@@ -2552,7 +3148,7 @@ def descend_to_explosion(session: Session, timeout: float) -> dict[str, Any]:
             first_collision = {"latch": latch, "sprite_y": sprite_y}
         enabled_seen.add(vic[0x15])
         multicolor_seen.add(vic[0x1C])
-        low, high = EXPLOSION_POINTER_RANGE
+        low, high = REFERENCE_EXPLOSION_POINTERS
         if vic[0x15] == 252 and all(low <= pointer <= high for pointer in pointers):
             if explosion_y is None:
                 explosion_y = sprite_y
@@ -2572,18 +3168,97 @@ def descend_to_explosion(session: Session, timeout: float) -> dict[str, Any]:
     }
 
 
+def watch_explosion(session: Session, timeout: float) -> dict[str, Any]:
+    """Fall until the lander blows up, then look at every frame until it is over.
+
+    The emulator stops at the end of a frame, when src/boom.s has just set up the next
+    one and sprites 2, 3 and 7 are the Earth and the command module again.
+    """
+    monitor = session.monitor
+    assert monitor is not None
+    deadline = time.monotonic() + timeout
+    latch_union = 0
+    first_collision: dict[str, int] | None = None
+    max_y = 0
+    seen: list[dict[str, Any]] = []
+    pictures: list[bytes] = []
+    geometry: tuple[int, dict[str, int]] | None = None
+    started = ended = 0
+    parked: dict[str, int] = {}
+    while time.monotonic() < deadline:
+        vic = monitor.memory_paused(0xD000, 0xD02E)
+        pointers = monitor.memory_paused(session.pointer_base, session.pointer_base + 7)
+        clock = int.from_bytes(monitor.memory_paused(0xA0, 0xA2), "big")
+        exploding = vic[0x15] == THRUST_ENABLE and pointers[0] in EXPLOSION_POINTERS
+        if exploding:
+            if not seen:
+                started = clock
+                session.snapshot("explosion")
+            seen.append(
+                {
+                    "frame": pointers[0] - EXPLOSION_POINTERS[0],
+                    "quarters": [pointers[0], pointers[1], pointers[6]],
+                    "multicolour": vic[0x1C],
+                    "sky": [pointers[i] for i in (2, 3, 7)]
+                    + [vic[2 * i + 1] for i in (2, 3, 7)],
+                }
+            )
+        elif seen and not ended:
+            ended = clock
+            parked = {"outline_y": vic[1], "fill_y": vic[3], "enabled": vic[0x15]}
+        if seen:
+            width, _, pixels, inner = monitor.display()
+            geometry = (width, inner)
+            pictures.append(pixels)
+            if ended and clock - ended > 12:
+                break
+        else:
+            latch = vic[0x1F]
+            latch_union |= latch
+            max_y = max(max_y, vic[1])
+            if latch & 0x01 and first_collision is None:
+                first_collision = {"latch": latch, "sprite_y": vic[1]}
+            monitor.resume()
+            time.sleep(0.005)
+    # Count the pictures in which a piece of scenery looks different from the first.
+    changed = {}
+    if geometry is not None:
+        width, inner = geometry
+        flag_x = vic[8] + (256 if vic[0x10] & 0x10 else 0)
+        for name, x, y in (
+            ("earth", 60, 60), ("module", vic[14], 55), ("flag", flag_x, vic[9]),
+        ):
+            left = inner["x_offset"] + x - 24
+            top = inner["y_offset"] + y - 50
+            areas = [
+                b"".join(
+                    picture[row * width + left : row * width + left + 24]
+                    for row in range(top, top + 21)
+                )
+                for picture in pictures
+            ]
+            changed[name] = sum(area != areas[0] for area in areas)
+    return {
+        "collision_latch_union": latch_union,
+        "first_collision": first_collision,
+        "max_sprite_y": max_y,
+        "seen": seen,
+        "jiffies": ended - started,
+        "parked": parked,
+        "scenery_changes": changed,
+    }
+
+
 def check_collision_and_explosion(session: Session, report: Report) -> None:
     monitor = session.monitor
     assert monitor is not None
-    observed = descend_to_explosion(session, session.args.explosion_timeout)
-    frames = observed["explosion_pointer_frames"]
+    observed = watch_explosion(session, session.args.explosion_timeout)
+    seen = observed["seen"]
     report.facts["descent"] = {
         "collision_latch_union": f"${observed['collision_latch_union']:02X}",
         "first_collision": observed["first_collision"],
         "max_sprite_y": observed["max_sprite_y"],
-        "explosion_sprite_y": observed["explosion_sprite_y"],
-        "explosion_pointer_frames": frames,
-        "sprite_enable_values": observed["sprite_enable_values"],
+        "explosion_jiffies": observed["jiffies"],
         # Line 480 ends flight on altitude alone; line 630 gates the landing
         # evaluation (and therefore the survivable outcome) on $D01F bit 0.
         "crash_path": (
@@ -2599,37 +3274,47 @@ def check_collision_and_explosion(session: Session, report: Report) -> None:
         f"max sprite y {observed['max_sprite_y']}",
         "bit 0 set while the lander overlaps terrain, as line 630 requires",
     )
-    # Line 1390 POKEs the four pointers one at a time, so polled frames may be
-    # torn; require the first pointer to advance and the settled frames to keep
-    # the +10/+20/+30 relation the source writes.
-    firsts = [frame[0] for frame in frames]
-    settled = [
-        frame
-        for frame in frames
-        if all(frame[index] == frame[0] + 10 * index for index in range(4))
+    order = [entry["frame"] for entry in seen]
+    report.check(
+        "crash.explosion_frames_in_order",
+        sorted(set(order)) == list(range(EXPLOSION_FRAMES)) and order == sorted(order),
+        order,
+        "every frame once, never going back: a late fireball would be a flash",
+    )
+    torn = [
+        entry["quarters"]
+        for entry in seen
+        if [pointer - entry["quarters"][0] for pointer in entry["quarters"]]
+        != [0, EXPLOSION_FRAMES, 2 * EXPLOSION_FRAMES]
+        or entry["multicolour"] != 0x43
     ]
     report.check(
-        "crash.explosion_pointer_progression",
-        len(set(firsts)) >= 4
-        and firsts == sorted(firsts)
-        and len(settled) >= 4,
-        f"first pointers {firsts}, {len(settled)} settled frames of {len(frames)}",
-        "non-decreasing pointers within 203-242 and at least 4 frames at "
-        "ex/ex+10/ex+20/ex+30",
+        "crash.explosion_quarters_change_together",
+        bool(seen) and not torn,
+        {"frames": len(seen), "torn": torn},
+        "the quarters always show the same frame, in multicolour",
     )
     report.check(
-        "crash.explosion_sprites_enabled",
-        252 in observed["sprite_enable_values"],
-        observed["sprite_enable_values"],
-        "$D015=252 during the explosion",
+        "crash.explosion_lasts_about_a_second",
+        55 <= observed["jiffies"] <= 75,
+        observed["jiffies"],
+        "55 to 75 jiffies",
     )
+    report.equal(
+        "crash.lander_parked_after_explosion",
+        observed["parked"],
+        {"outline_y": 12, "fill_y": 12, "enabled": THRUST_ENABLE & ~0x43},
+    )
+    sky = [entry["sky"] for entry in seen]
     report.check(
-        "crash.explosion_multicolour_enabled",
-        240 in observed["sprite_multicolour_values"],
-        observed["sprite_multicolour_values"],
-        "$D01C=240 during the explosion",
+        "crash.scenery_stays_on_screen",
+        bool(seen)
+        and all(entry == [253, 254, MODULE_SLOT, 60, 60, 55] for entry in sky)
+        and len(observed["scenery_changes"]) == 3
+        and not any(observed["scenery_changes"].values()),
+        observed["scenery_changes"],
+        "the Earth, the command module and the flag look the same in every picture",
     )
-    session.snapshot("explosion")
 
     deadline = time.monotonic() + session.args.explosion_timeout
     message_rows: list[str] = []
@@ -2757,6 +3442,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dials-prg", type=Path)
     parser.add_argument("--dirge-prg", type=Path)
+    parser.add_argument("--eva-prg", type=Path)
+    parser.add_argument("--boom-prg", type=Path)
+    parser.add_argument("--explosion-prg", type=Path)
     parser.add_argument("--title-prg", type=Path)
     parser.add_argument("--title-art-prg", type=Path)
     parser.add_argument("--music-prg", type=Path)
@@ -2867,6 +3555,8 @@ def run(args: argparse.Namespace) -> int:
     print("phase: player", file=sys.stderr, flush=True)
     try:
         check_player_landing(args, report)
+        check_landing_scene(args, report)
+        check_difficulty(args, report)
         check_game_over(args, report)
     except (ConnectionError, OSError, RuntimeError, TimeoutError) as error:
         report.check(

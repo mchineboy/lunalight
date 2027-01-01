@@ -132,9 +132,9 @@ class ViceMonitor:
             raise ValueError("joyport value must be 0..65535")
         self.command(0xA2, struct.pack("<HH", port, value))
 
-    def stop_on_store(self, address: int) -> None:
-        """Resume and stop exactly when the CPU next stores to an address."""
-        body = struct.pack("<HHBBBBB", address, address, 1, 1, 2, 1, 0)
+    def stop_on_store(self, address: int, last: int | None = None) -> None:
+        """Resume and stop when the CPU next stores to an address, or up to `last`."""
+        body = struct.pack("<HHBBBBB", address, last or address, 1, 1, 2, 1, 0)
         self.command(0x12, body, expected_response=0x11)
         self.resume()
         hit = False

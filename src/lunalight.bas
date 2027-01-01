@@ -1,10 +1,10 @@
   10 rem save"luna081426",8,1
-  20 sys27907:sys25091:clr:poke53265,11:poke53280,0:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
+  20 sys22531:sys27907:sys25091:clr:poke53265,11:poke53280,0:printchr$(8):poke56576,(peek(56576)and252)or1:poke648,132:poke53272,20:rv$="luna2":bl$="                                        "
   25 dimpx(5),pw(5),py(5),pb(5),rf(5)
   30 sys30720:sys32768:sys26880:gosub1020:sys32774:sys26883:sys27904:gosub990
   40 poke55,0:poke56,160:poke53269,0:poke53272,18:print"{clr}":v=53248:s=54272:poke53280,11:poke53281,0:rb=31744:rz=1
   50 ep=250:hp=-20:hs=peek(30480)+256*peek(30481)+65536*peek(30482)
-  60 pn=34808:fe=1000:fu=fe:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
+  60 pn=34808:fe=1000:fu=fe:df=.:nm=4:nf=.:n2=25:mx=160:lv=1:gosub1100:ifamthengosub1920
   70 pokev+41,1:pokev+42,6:poke34810,253:poke34811,254
   80 pokev+4,60:pokev+5,60:pokev+6,60:pokev+7,60
   90 po=28:pp=ep:hm=hp
@@ -14,9 +14,9 @@
   100 hp=hp+4:ifhp>25thenhp=-25
   110 e2=.:pokev+39,0:pokev+40,0:pokev+16,fm
   112 ifamthenifpp>255thene2=1:pp=pp-256:pokev+16,fh
-  120 ifn2>47thenn2=37
+  120 ifn2>47+df/8thenn2=37+df/8
   130 p=187:f=246:q=8:m2=n2:n2=n2+4:pokepn,p:pokepn+1,f:pokepn+6,p+8:pokev+17,peek(v+17)or16
-  135 pokev+39,12:pokev+40,0:pokev+45,8:gosub1500
+  135 poke26736,df:poke26737,.:pokev+39,12:pokev+40,0:pokev+45,8:gosub1500
   160 getz$:jv=peek(56320):ifamthen1950
   165 ifz$<>""thengosub1980
   168 if(jvand15)=15then190
@@ -54,7 +54,7 @@
   460 ifpo<25thenpo=25
   480 ifpo>230thenhm=10:goto1320
   500 fv=int(m2):iffv<-99thenfv=-99
-  535 iffe<1thenfe=.
+  535 fe=fe-peek(26737):iffe<1thenfe=.
   580 ifhm>99thenhm=98
   590 ifhm<-99thenhm=-98
   600 poke25862,fv+128:poke25863,hm+128:fv=int(fe/256):poke25865,fv:poke25864,fe-fv*256:sys25859
@@ -71,11 +71,16 @@
   680 lz=i:tp=tp+pb(i):i=5
   690 next
   700 iflz=.thenxz=1:goto1320
-  705 ifrf(lz)<>.andfe<=399thenfe=1000:e7=1
-  706 gosub1700:goto720
+  701 rem both feet must touch the pad; 1: the right one missed it, 2: the left
+  702 ht=pf-px(lz)-15.5:ifabs(ht)>6.5thensk=2+(ht>0):goto706
+  705 ifrf(lz)<>.andfe<=399+df*3thenfe=1000:e7=1
+  706 gosub1700:gosub1210:pokev+21,191:goto725:rem not 720, which blinks
   710 nm=nm-1:n2=n2-7:lz=.
+  715 goto730:rem the explosion has already put every sprite back
   720 pokev+21,29:pokev+16,fm:gosub1210
+  725 poke22534,sk:sys22528
   730 pokes+4,128:poke679,26:sys30732
+  735 ifskthen1800
   740 iflz>0thencx=px(lz)+pw(lz)*4:ifabs(pf-cx)<3thenbs=int(pb(lz)*2/3)
   752 tp=tp-abs(int(m2))*30
   753 tp=tp-abs(hm)*30
@@ -92,8 +97,10 @@
   792 ifnfthenifamthennf=.:gosub982:goto20
   795 ifnfgoto982
   829 rem a landing earns the next level and new ground; a crash retries this one
-  830 iflz=.then835
-  831 lv=lv+1:gosub1100:pokev+16,fm:pokev+21,188:gosub1500
+  830 sys22531:iflz=.then833
+  831 lv=lv+1:df=df+6:ifdf>250thendf=250
+  832 gosub1100:pokev+16,fm:pokev+21,188:gosub1500
+  833 iflz=.thendf=df-3:ifdf<4*lv-4thendf=4*lv-4:ifdf>250thendf=250
   835 ifamthengosub1920
   836 rem park lander, fill and exhaust off-screen: 235 enables them before 430 moves them
   837 pokev+1,28:pokev+3,28:pokev+13,28
@@ -101,10 +108,10 @@
   840 tp=.:fu=fe:bs=.:gc=fre(.):poke679,10:sys30732:gosub1197:pokev+21,peek(v+21)and188:goto90
   900 rv=peek(rb+ri):ri=ri+1:return
   950 rem game over: a funeral march, then the title; f7 starts a new game at once
-  960 sys27907:sys25088
+  960 sys22531:sys27907:sys25088
   965 getz$:ifz$<>"{f7}"thenifpeek(25094)then965
   967 sys25091:ifz$<>"{f7}"thengoto20
-  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:n2=25:lv=1:gosub986:gosub1100:goto840
+  970 sys27904:pt=.:tp=.:nm=4:nf=.:fe=1000:df=.:n2=25:lv=1:gosub986:gosub1100:goto840
   982 ck=peek(27916):print"{rvof}{home}{down}{down}{down}{down}{down}{down}{down}{down}";spc((42-len(a$))/2);:forx=1tolen(a$):printmid$(a$,x,1);
   983 gosub990:next
   984 ifnfgoto960
@@ -127,7 +134,7 @@
   1088 iftt>=slthenam=1:return
   1090 goto1080
   1100 print"{clr}":pokev+21,0:a$="{lgrn}level"+str$(lv):gosub987:iflv>1thensys27910
-  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys25856:ri=peek(28932)+256*peek(28933):fz=.
+  1103 sys30723:poke28931,lv+(lv>255)*(lv-255):sys28928:sys31264:sys25856:ri=peek(28932)+256*peek(28933):fz=.
   1110 fori=1to5:hh=peek(28933+i):cs=peek(28938+i):pw(i)=.:rf(i)=.:ifhh=.then1160
   1142 pw(i)=4:pb(i)=600:ifhh>8thenpb(i)=800
   1152 ifhh<5thenpb(i)=500:iffz=.thenrf(i)=1:fz=1:rz=i
@@ -147,25 +154,17 @@
   1290 ifz$="{f7}"then20
   1300 ifz$="{home}"thensys27907:printrv$;:stop
   1310 goto1270
- 1320 pokes+4,128:forss=1to4:pokev+42+ss,7:next:pp=int(pp):pr=pp+12:pl=pp-12:cr=1
- 1325 pokepn+4,203:pokepn+5,213:pokepn+6,223:pokepn+7,233
- 1328 ife2thenpr=pr+256:pl=pl+256
- 1330 xb=.:ifpr>255thenpr=pr-256:xb=96
- 1340 pokev+10,pr:pokev+9,po-10:pokev+12,pr:pokev+15,po+10
- 1350 ifpl>255thenpl=pl-256:xb=xb+144
- 1360 ifpl<.thenpl=3
- 1370 pokev+16,xb:pokev+14,pl:pokev+13,po+10:pokev+8,pl:pokev+11,po-10:pokev+21,252
-  1380 pokev+28,240:pokev+37,11:pokev+38,2:pokev+39,0:pokev+40,0
-  1390 forex=203to212:pokepn+4,ex:pokepn+5,ex+10:pokepn+6,ex+20:pokepn+7,ex+30
-  1400 pokes+24,228-ex:pokes+4,129:pokes+5,15:pokes+1,5:pokes,20:poke679,6:sys30732:nextex
-  1410 pokes+4,0:pokes+5,0:pokev+1,12:pokev+3,12:pokev+21,12
-  1420 goto710
+  1319 rem crash: 27918 is the sound, 24320 the picture; it parks the lander
+  1320 cr=1:sys27918:sys24320:goto710
   1500 poke214,23:print:print"{rvon}{lblu}                                       ";
   1510 poke214,23:print:print"{rvon}{lblu} hi";hs;tab(11);"lv";lv;tab(17);"score";pt;:printtab(32);nm;"lems";
   1515 ifamthenprint"{home}{rvon}{lblu} attract "
   1520 return
   1700 pokepn+6,251:pokev+12,pp:pokev+13,po:pokev+45,15
   1705 pokev+21,peek(v+21)or64:poke679,10:sys30732:return
+  1800 rem one leg on the pad: no points, no fuel, and the lander stays there
+  1805 sk=.:nm=nm-1:n2=n2-7:lz=.:sys27913
+  1810 a$="{yel}one leg off - stuck on the moon":gosub982:goto785
   1900 rem crash post-mortem: exactly one line, cause or consequence, by rng
   1902 cr=.:gosub900:ifrv<128goto1914
   1903 cv=abs(int(m2)):ch=abs(hm)
@@ -180,8 +179,8 @@
   1918 xz=.:a$="{yel}"+q$:gosub982:return
   1920 rem random demo pad; every fourth approach deliberately misses to the left
   1922 gosub900:al=1+int(rv*5/256)
-  1923 ifal=akorpw(al)=.thenal=al+1+5*(al>4):goto1923
-  1924 ak=al:iffe<600thenifrf(rz)thenal=rz
+  1923 ifal=akorpw(al)=.orlv>5andrf(al)thenal=al+1+5*(al>4):goto1923
+  1924 ak=al:iflv<6andfe<600thenifrf(rz)thenal=rz
   1925 tx=px(al)+4:af=(af+1)and3:ifaf=.thentx=px(al)-16
   1926 ap=.:wo=.:return
   1930 rem dive leg: run for a point 80 pixels beside the pad, timed to the fall

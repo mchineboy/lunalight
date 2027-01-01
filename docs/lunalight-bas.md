@@ -77,7 +77,7 @@ not work.
 | 90 | Start a round: `po` is lander Y, `pp` is lander X, and `hm` is horizontal momentum. |
 | 91–100 | Move the cosmetic command module 8 pixels per round and advance the next ordinary spawn seed. |
 | 110–112 | Clear the lander high-X flag and select the correct `$D010` mask. An attract spawn can begin beyond X=255. |
-| 120–135 | Clamp the next vertical spawn speed; select upright LEM shape 187 and its black fill 246; set outline, fill, and exhaust pointers; set sprite colours; draw the score bar. |
+| 120–135 | Clamp the next vertical spawn speed; the limit rises with the difficulty, `47+df/8`. Give the difficulty to the fuel module (`POKE 26736,df`); select upright LEM shape 187 and its black fill 246; set outline, fill, and exhaust pointers; set sprite colours; draw the score bar. |
 
 The LEM uses three co-registered sprites in flight: outline 0, black interior
 fill 1, and exhaust 6. Co-registering means all three receive the same X/Y
@@ -136,7 +136,7 @@ screen is a solid collision target for the LEM, so the dashboard stays in the up
 | Lines | What happens |
 | --- | --- |
 | 500 | Take the whole part of the fall speed. The dashboard shows no less than -99. |
-| 535 | Clamp fuel at zero. |
+| 535 | Take off the extra fuel that the last pass used (`PEEK(26737)`, from `src/fuel.s`) and clamp fuel at zero. |
 | 580–590 | Clamp horizontal speed to displayable values. |
 | 600 | Poke the three readings and call the update. It chooses the colours, prints the numbers and moves the needles. |
 
@@ -152,7 +152,7 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 | 649 | Calculate verdict centre `pf=INT(pp)+12`; add 256 when `e2` says the lander is in the high-X half. |
 | 650–690 | Search all five pads. A match needs centre X inside its width and lander Y within four pixels of its stored pad height. |
 | 700 | No matching pad means an off-pad crash; set `xz` so the post-mortem can describe it. |
-| 705–706 | On the refuel pad, fuel at or below 399 becomes 1000; then show the landing dust and continue to scoring. |
+| 705–706 | On the refuel pad, fuel at or below `399+df*3` becomes 1000; then show the landing dust and continue to scoring. |
 
 `px(i)` is a pad's left edge, not its centre. The `+12` in line 649 converts the
 24-pixel lander sprite coordinate into its centre before comparison.
@@ -161,7 +161,9 @@ replaced. That time is part of the flight loop's pace, and so of the physics.
 
 | Lines | What happens |
 | --- | --- |
-| 710 | Crash path: lose a LEM, make the next spawn gentler, and clear the landing index. |
+| 701–706 | One-leg test: `sk` is 1 or 2 if a whole foot missed the pad. Then the dust, and on to line 725 past line 720, which would blink the module and the flag. |
+| 710–715 | Crash path: lose a LEM, make the next spawn gentler, clear the landing index, and skip line 720, because `src/boom.s` has already put the sprites back. |
+| 725–735 | Start the landing scene; a one-leg landing skips the scoring and goes to 1800. |
 | 720 | Hide lander/exhaust, restore flag high-X bits, and call 1210 to re-arm the fill, flag field, and command module. |
 | 730 | Silence the engine and wait 26 jiffies before calculating results. |
 | 740 | A landing within three pixels of the pad centre earns a two-thirds pad-value bonus. |
@@ -186,7 +188,7 @@ next round with garbage shapes.
 | --- | --- |
 | 900 | Read the next byte from the RNG table at `$7C00` and increment `ri`. |
 | 960–967 | After a player's game over, swap the flight sound for the funeral march (`SYS 25088`) and wait until it ends or `F7` is pressed. If it ends, go back to line 20 and the title. |
-| 970 | `F7`: restart the flight sound, reset game counters, clear the old message, return to level 1, rebuild terrain, and continue. |
+| 970 | `F7`: restart the flight sound, reset game counters, clear the old message, return to level 1 and difficulty 0, rebuild terrain, and continue. |
 | 982–986 | Centre a message on row 8, type one character at a time with SID clicks (silently while a jingle plays: `ck`), wait 153 jiffies, then erase its full 40-column row. The game-over message skips the wait and goes to line 960. |
 | 987 | Show a centred message on row 8 at once, without typing or waiting. The level message uses it, so the text stays up while the ground is drawn; line 1160 erases it. |
 | 990–1010 | Make the short click on voice 1 only, then wait, 4 jiffies in all. When `ck` is set, just wait. |
@@ -220,7 +222,7 @@ damage there would also damage the collision surface.
 | Lines | What happens |
 | --- | --- |
 | 1100 | Clear the display, hide title sprites, show the level message and, above level 1, start the level-up jingle (`SYS 27910`). |
-| 1103 | Refill the RNG table. Give the level to the terrain module (capped at 255), draw the ground with `SYS 28928`, and move `ri` past the random bytes it used. |
+| 1103 | Refill the RNG table. Give the level to the terrain module (capped at 255), draw the ground with `SYS 28928`, add a cavern if the level has one (`SYS 31264`), and move `ri` past the random bytes it used. |
 | 1110 | Read each pad's height and leftmost column back from the module. Height 0 means this level drops the pad: `pw(i)` stays 0, and every pad loop skips it. |
 | 1142–1153 | Set each pad's width, points and sprite-space position. The first low pad becomes the refuel pad. |
 | 1160 | Hold the level message for 45 jiffies, then erase it. |
@@ -247,7 +249,7 @@ because they are terrain greys.
 | Lines | What happens |
 | --- | --- |
 | 1270–1310 | Pause loop. `F1` resumes; `F7` cold-restarts at line 20; `HOME` prints `rv$` and stops for debugging. |
-| 1320–1420 | Crash presentation. It silences the engine, assigns four explosion pointers before enabling them, packs high-X bits, animates pointers 203–212 with six-jiffy frames, then leaves the Earth pair visible. |
+| 1320 | Crash presentation. `SYS 27918` starts the sound and `SYS 24320` plays the picture, which returns about a second later with the lander parked and every other sprite as it was. |
 | 1500–1520 | Draw the bottom status line: high score, level, score, and LEM count. Attract mode adds `ATTRACT` at home. |
 
 ## Landing dust (1700–1705)
@@ -293,16 +295,20 @@ Thirteen yellow post-mortem sentences. Line 1916 uses `RESTORE` then repeated
 
 ## Embedded machine-code helpers
 
-Seven modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
+Nine modules are packed into the canonical full PRG. BASIC uses decimal `SYS`
 addresses to call their fixed entry points.
 
 | Module | Address | BASIC calls | Purpose |
 | --- | --- | --- | --- |
+| [`src/eva.s`](../src/eva.s) | `$5800-$5EF3`, `$7718-$77FF` | 22528 start; 22531 stop | Scene after a landing, run from the interrupt. 22534 in: 0 clean, 1 the right foot missed the pad, 2 the left. |
+| [`src/boom.s`](../src/boom.s) | `$5F00-$61BA` | 24320 explode | Crash picture. Reads the lander's position from sprite 0 and returns when it is over. |
 | [`src/dirge.s`](../src/dirge.s) | `$6200-$64D0` | 25088 start; 25091 stop | Game-over music, 18.5 seconds. 25094 is 1 while it plays. |
-| [`src/dials.s`](../src/dials.s) | `$6500-$6862` | 25856 draw; 25859 update | Dashboard. In: fall speed + 128 at 25862, drift + 128 at 25863, fuel at 25864/25865. |
+| [`src/dials.s`](../src/dials.s) | `$6500-$686E` | 25856 draw; 25859 update | Dashboard. In: fall speed + 128 at 25862, drift + 128 at 25863, fuel at 25864/25865. |
+| [`src/fuel.s`](../src/fuel.s) | `$6870-$68F7` | called by the dials and the scene | Extra fuel of the later levels: difficulty * (20 + speed) / 1024 for each pass with the engine on. In: difficulty at 26736. Out: fuel used at 26737. |
 | [`src/music.s`](../src/music.s) | `$6900-$6CFC` | 26880 install; 26883 uninstall | Three-voice IRQ title theme. `$6906/$6907` publishes its length in jiffies. |
-| [`src/sound.s`](../src/sound.s) | `$6D00-$7012` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
+| [`src/sound.s`](../src/sound.s) | `$6D00-$70FB` | 27904 start; 27907 stop; 27910 level-up jingle; 27913 crash jingle; 27918 explosion | Interrupt-driven sound during flight and the demo. 27916 is 1 while a jingle plays. |
 | [`src/terrain.s`](../src/terrain.s) | `$7100-$7577` | 28928 draw a level | Stars, column heights, pads and shaded rock in about 0.07 seconds. In: level at 28931. Out: random bytes used at 28932/28933, pad heights at 28934-28938 (0 = dropped), pad columns at 28939-28943. |
+| [`src/cavern.s`](../src/cavern.s) | `$7A20-$7BE3`, `$7580-$75E7` | 31264 add the cavern | Rock roof over the refuelling pad from level 6. Out: the row of the roof at 30082, 0 for none. Also the low-fuel alarm, which the sound module calls. |
 | [`src/rng.s`](../src/rng.s) | `$7800-$7FFF` | 30720 collect; 30723 refill; 30732 wait | TOD/RNG collection, 1024-byte table at `$7C00`, and jiffy-clock delays. |
 | [`src/title.s`](../src/title.s) | `$8000-$83FD`, `$C080-$CFDA` | 32768 unpack; 32771 show; 32774 stop | Title picture, split screen, sprites, logo light and scroller. |
 
@@ -327,6 +333,7 @@ because the KERNAL jiffy interrupt runs at 60 Hz.
 | `am` / `al` / `tx` / `ap` | Attract flag, target pad, target X, and descent phase. |
 | `v` / `s` / `pn` | VIC base, SID base, sprite-pointer base. |
 | `rb` / `ri` | RNG-table base `$7C00` and next-byte index. |
+| `df` | Difficulty, 0-250: 0 at level 1, 6 more for a landing, 3 less for a crash but at least `4*lv-4`. |
 
 ## Related docs
 
