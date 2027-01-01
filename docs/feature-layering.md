@@ -1020,7 +1020,7 @@ The game-over march and the level-up jingle still quote the theme this one repla
 title from the real game on both SID models, all 186 melody and 180 second-melody notes are at the right
 pitch. The MOSpeed build plays the song, flies its demo and returns to the title with the song undamaged.
 On a Commodore 64 Ultimate the song ran at the right speed and gave way to the demo after one pass. The
-owner approved the sound there before the beat was repaired; the full beat has been heard in recordings only.
+owner approved the sound there, first before the beat was repaired and again with the full beat.
 
 ## Bank-2 layout and register findings
 
